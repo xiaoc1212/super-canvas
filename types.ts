@@ -1,4 +1,4 @@
-export type ItemType = 'text' | 'password' | 'code' | 'image' | 'note' | 'mindmap' | 'link';
+export type ItemType = 'text' | 'password' | 'code' | 'image' | 'todo' | 'mindmap' | 'link';
 
 export interface SecretItem {
   id: string;
@@ -12,6 +12,10 @@ export interface SecretItem {
   isNew?: boolean;
   parentId?: string;
   noteColor?: number;
+  description?: string;
+  thumbnailUrl?: string;
+  checked?: boolean;
+  dueDate?: string;
 }
 
 export interface ProjectGroup {

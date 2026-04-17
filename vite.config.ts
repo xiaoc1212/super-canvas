@@ -6,8 +6,20 @@ export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
     return {
       server: {
-        port: 3000,
+        port: 1111,
         host: '0.0.0.0',
+        proxy: {
+          // B站 API 代理 - 解决 CORS 和 Referer 问题
+          '/api/bilibili': {
+            target: 'https://api.bilibili.com',
+            changeOrigin: true,
+            rewrite: (path: string) => path.replace(/^\/api\/bilibili/, ''),
+            headers: {
+              'Referer': 'https://www.bilibili.com',
+              'Origin': 'https://www.bilibili.com',
+            },
+          },
+        },
       },
       plugins: [react()],
       define: {

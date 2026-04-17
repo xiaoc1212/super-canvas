@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { SidebarProjects } from './components/SidebarProjects';
 import { SidebarGroups } from './components/SidebarGroups';
 import { ContentArea } from './components/ContentArea';
+import { ThemeSwitcher } from './components/ThemeSwitcher';
 import { Project, ProjectGroup, SecretItem } from './types';
 import { INITIAL_DATA } from './constants';
 import { Menu, X } from 'lucide-react';
@@ -9,33 +10,102 @@ import { Menu, X } from 'lucide-react';
 const LOCAL_STORAGE_KEY = 'config-vault-data-v1';
 
 export default function App() {
-  const [projects, setProjects] = useState<Project[]>([]);
+  // 惰性初始化：直接从 localStorage 读取初始数据，避免空数组→加载的竞态
+  const [projects, setProjectsRaw] = useState<Project[]>(() => {
+    const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (saved && saved !== 'undefined' && saved !== 'null') {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error("Failed to parse saved data", e);
+        return INITIAL_DATA;
+      }
+    }
+    return INITIAL_DATA;
+  });
+  const [history, setHistory] = useState<Project[][]>([]);
+  const [future, setFuture] = useState<Project[][]>([]);
+
+  const setProjects = useCallback((valOrFunc: React.SetStateAction<Project[]>) => {
+      setProjectsRaw(prev => {
+          const next = typeof valOrFunc === 'function' ? valOrFunc(prev) : valOrFunc;
+          if (next !== prev) {
+              setHistory(h => [...h, prev].slice(-50));
+              setFuture([]);
+          }
+          return next;
+      });
+  }, []);
+
+  useEffect(() => {
+      const handleKeyDown = (e: KeyboardEvent) => {
+          const target = e.target as HTMLElement;
+          if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+              return;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+              e.preventDefault();
+              if (e.shiftKey) {
+                  document.dispatchEvent(new Event('app-redo'));
+              } else {
+                  document.dispatchEvent(new Event('app-undo'));
+              }
+          } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+              e.preventDefault();
+              document.dispatchEvent(new Event('app-redo'));
+          }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
+      const handleUndo = () => {
+          setHistory(h => {
+              if (h.length === 0) return h;
+              const prev = h[h.length - 1];
+              setProjectsRaw(cur => {
+                  setFuture(f => [cur, ...f]);
+                  return prev;
+              });
+              return h.slice(0, -1);
+          });
+      };
+      const handleRedo = () => {
+          setFuture(f => {
+              if (f.length === 0) return f;
+              const next = f[0];
+              setProjectsRaw(cur => {
+                  setHistory(h => [...h, cur]);
+                  return next;
+              });
+              return f.slice(1);
+          });
+      };
+      document.addEventListener('app-undo', handleUndo);
+      document.addEventListener('app-redo', handleRedo);
+      return () => {
+          document.removeEventListener('app-undo', handleUndo);
+          document.removeEventListener('app-redo', handleRedo);
+      };
+  }, []);
+
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   
   // Mobile nav state
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Load Data
+  // Save Data — 防抖延迟写入 localStorage，避免每次 state 变化都阻塞主线程
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (saved && saved !== 'undefined' && saved !== 'null') {
-      try {
-        setProjects(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to parse saved data", e);
-        setProjects(INITIAL_DATA);
-      }
-    } else {
-      setProjects(INITIAL_DATA);
-    }
-  }, []);
-
-  // Save Data
-  useEffect(() => {
-    if (projects.length > 0) {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(projects));
-    }
+    }, 500);
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
   }, [projects]);
 
   // Set initial active states if data exists and nothing selected
@@ -72,19 +142,23 @@ export default function App() {
     if (activeProjectId === id) setActiveProjectId(null);
   };
 
-  const addGroup = (name: string) => {
-    if (!activeProjectId) return;
+  const updateProject = (id: string, name: string) => {
+    setProjects(prev => prev.map(p => p.id === id ? { ...p, name } : p));
+  };
+
+  const addGroup = (projectId: string, name: string) => {
     const newGroup: ProjectGroup = {
       id: crypto.randomUUID(),
       name,
       items: []
     };
     setProjects(prev => prev.map(p => {
-      if (p.id === activeProjectId) {
+      if (p.id === projectId) {
         return { ...p, groups: [...p.groups, newGroup] };
       }
       return p;
     }));
+    setActiveProjectId(projectId);
     setActiveGroupId(newGroup.id);
   };
 
@@ -98,7 +172,16 @@ export default function App() {
     if (activeGroupId === groupId) setActiveGroupId(null);
   };
 
-  const addItem = (item: SecretItem) => {
+  const updateGroup = (projectId: string, groupId: string, name: string) => {
+    setProjects(prev => prev.map(p => {
+        if (p.id === projectId) {
+            return { ...p, groups: p.groups.map(g => g.id === groupId ? { ...g, name } : g) };
+        }
+        return p;
+    }));
+  };
+
+  const addItem = useCallback((item: SecretItem) => {
     if (!activeProjectId || !activeGroupId) return;
     setProjects(prev => prev.map(p => {
       if (p.id === activeProjectId) {
@@ -112,15 +195,26 @@ export default function App() {
       }
       return p;
     }));
-  };
+  }, [activeProjectId, activeGroupId, setProjects]);
 
-  const deleteItem = (itemId: string) => {
+  const deleteItem = useCallback((itemId: string) => {
     if (!activeProjectId || !activeGroupId) return;
     setProjects(prev => prev.map(p => {
         if (p.id === activeProjectId) {
             const updatedGroups = p.groups.map(g => {
                 if (g.id === activeGroupId) {
-                    return { ...g, items: g.items.filter(i => i.id !== itemId) };
+                    // 递归收集所有子孙节点 ID
+                    const idsToDelete = new Set<string>();
+                    const collectDescendants = (parentId: string) => {
+                        idsToDelete.add(parentId);
+                        g.items.forEach(i => {
+                            if (i.parentId === parentId && !idsToDelete.has(i.id)) {
+                                collectDescendants(i.id);
+                            }
+                        });
+                    };
+                    collectDescendants(itemId);
+                    return { ...g, items: g.items.filter(i => !idsToDelete.has(i.id)) };
                 }
                 return g;
             });
@@ -128,9 +222,9 @@ export default function App() {
         }
         return p;
     }));
-  };
+  }, [activeProjectId, activeGroupId, setProjects]);
 
-  const updateItem = (itemId: string, updates: Partial<SecretItem>) => {
+  const updateItem = useCallback((itemId: string, updates: Partial<SecretItem>) => {
     if (!activeProjectId || !activeGroupId) return;
     setProjects(prev => prev.map(p => {
         if (p.id === activeProjectId) {
@@ -145,26 +239,63 @@ export default function App() {
         }
         return p;
     }));
-  };
+  }, [activeProjectId, activeGroupId, setProjects]);
+
+  const updateItems = useCallback((updatesList: { id: string, updates: Partial<SecretItem> }[]) => {
+    if (!activeProjectId || !activeGroupId || updatesList.length === 0) return;
+    setProjects(prev => prev.map(p => {
+        if (p.id === activeProjectId) {
+            const updatedGroups = p.groups.map(g => {
+                if (g.id === activeGroupId) {
+                    const updatesMap = new Map(updatesList.map(u => [u.id, u.updates]));
+                    const newItems = g.items.map(i => updatesMap.has(i.id) ? { ...i, ...updatesMap.get(i.id) } : i);
+                    return { ...g, items: newItems };
+                }
+                return g;
+            });
+            return { ...p, groups: updatedGroups };
+        }
+        return p;
+    }));
+  }, [activeProjectId, activeGroupId, setProjects]);
+
+  const addItems = useCallback((items: SecretItem[]) => {
+    if (!activeProjectId || !activeGroupId || items.length === 0) return;
+    setProjects(prev => prev.map(p => {
+        if (p.id === activeProjectId) {
+            const updatedGroups = p.groups.map(g => {
+                if (g.id === activeGroupId) {
+                    return { ...g, items: [...g.items, ...items] };
+                }
+                return g;
+            });
+            return { ...p, groups: updatedGroups };
+        }
+        return p;
+    }));
+  }, [activeProjectId, activeGroupId, setProjects]);
 
   // --- Derived State ---
   const activeProject = projects.find(p => p.id === activeProjectId) || null;
   const activeGroup = activeProject?.groups.find(g => g.id === activeGroupId) || null;
 
   return (
-    <div className="flex flex-col md:flex-row h-screen w-full bg-background text-slate-200 overflow-hidden">
+    <div className="flex flex-col md:flex-row h-screen w-full overflow-hidden" style={{ backgroundColor: 'var(--color-background)', color: 'var(--color-text)' }}>
       
       {/* Mobile Header */}
-      <div className="md:hidden flex items-center justify-between p-4 border-b border-border bg-surface">
-        <span className="font-bold text-lg">ConfigVault</span>
-        <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2">
-           {mobileMenuOpen ? <X /> : <Menu />}
-        </button>
+      <div className="md:hidden flex items-center justify-between p-4 border-b" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}>
+        <span className="font-bold text-lg">超级画板</span>
+        <div className="flex items-center gap-2">
+          <ThemeSwitcher />
+          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2">
+             {mobileMenuOpen ? <X /> : <Menu />}
+          </button>
+        </div>
       </div>
 
       {/* Main Layout Area */}
       <div className={`
-        fixed inset-0 z-40 bg-background md:relative md:flex md:w-auto
+        fixed inset-0 z-40 bg-th-background md:relative md:flex md:w-auto
         transform transition-transform duration-300 ease-in-out
         ${mobileMenuOpen ? 'translate-x-0 pt-16' : '-translate-x-full pt-0'}
         md:translate-x-0 md:pt-0
@@ -173,17 +304,15 @@ export default function App() {
           <SidebarProjects 
             projects={projects} 
             activeProjectId={activeProjectId} 
+            activeGroupId={activeGroupId}
             onSelectProject={(id) => { setActiveProjectId(id); setActiveGroupId(null); if(window.innerWidth < 768) setMobileMenuOpen(false); }}
             onAddProject={addProject}
             onDeleteProject={deleteProject}
-          />
-
-          <SidebarGroups 
-            activeProject={activeProject}
-            activeGroupId={activeGroupId}
-            onSelectGroup={(id) => { setActiveGroupId(id); if(window.innerWidth < 768) setMobileMenuOpen(false); }}
+            onUpdateProject={updateProject}
+            onSelectGroup={(projId, groupId) => { setActiveProjectId(projId); setActiveGroupId(groupId); if(window.innerWidth < 768) setMobileMenuOpen(false); }}
             onAddGroup={addGroup}
             onDeleteGroup={deleteGroup}
+            onUpdateGroup={updateGroup}
           />
       </div>
 
@@ -192,8 +321,10 @@ export default function App() {
           <ContentArea 
             group={activeGroup} 
             onAddItem={addItem}
+            onAddItems={addItems}
             onDeleteItem={deleteItem}
             onUpdateItem={updateItem}
+            onUpdateItems={updateItems}
           />
       </div>
 

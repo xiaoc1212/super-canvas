@@ -1,0 +1,1607 @@
+diff --git a/components/ItemCard.tsx b/components/ItemCard.tsx
+index 755d6ef..580184c 100644
+--- a/components/ItemCard.tsx
++++ b/components/ItemCard.tsx
+@@ -1,13 +1,23 @@
+ 
+ import React, { useState, useEffect, useRef, useCallback } from 'react';
+ import { SecretItem as Card, ItemType } from '../types';
+-import { Copy, Eye, EyeOff, Plus, Trash2, Check, Terminal, Key, Type, Save, LayoutGrid, List, Sparkles, X, ArrowRight, Image as ImageIcon, StickyNote, MousePointer2, Network, GripVertical, Link2, ExternalLink, Palette } from 'lucide-react';
++import { Copy, Eye, EyeOff, Plus, Trash2, Check, Terminal, Key, Type, Save, LayoutGrid, List, Sparkles, X, ArrowRight, Image as ImageIcon, StickyNote, MousePointer2, Network, GripVertical, Link2, ExternalLink, Palette, Globe, GripHorizontal, CheckSquare, Square, Calendar, Circle, CheckCircle2, Edit2 } from 'lucide-react';
+ 
+ import { motion, useMotionValue } from 'motion/react';
+-import TextareaAutosize from 'react-textarea-autosize';
++
++import { Highlight, themes } from 'prism-react-renderer';
+ 
+ const CANVAS_SIZE = 6400;
+ 
++// Language mapping for prism-react-renderer
++const LANG_MAP: Record<string, string> = {
++  js: 'javascript', ts: 'typescript', py: 'python', rb: 'ruby',
++  json: 'json', css: 'css', html: 'markup', xml: 'markup',
++  jsx: 'jsx', tsx: 'tsx', sql: 'sql', sh: 'bash', bash: 'bash',
++  java: 'java', cpp: 'cpp', c: 'c', go: 'go', rust: 'rust',
++  yaml: 'yaml', yml: 'yaml', md: 'markdown', markdown: 'markdown',
++};
++
+ // Note color presets
+ const NOTE_COLORS = [
+   { name: '默认', bg: 'bg-surface', border: 'border-border', text: 'text-gray-300' },
+@@ -29,7 +39,7 @@ const TYPE_ACCENT: Record<string, string> = {
+   password: '#ef4444',
+   code: '#22c55e',
+   image: '#a855f7',
+-  note: '#eab308',
++  todo: '#eab308',
+   mindmap: '#14b8a6',
+ };
+ 
+@@ -43,19 +53,97 @@ export const ItemCard: React.FC<{
+   isCanvasView?: boolean;
+   onAddChild?: () => void;
+   onAddSibling?: () => void;
+-}> = ({ item, onCopy, onDelete, onUpdate, isGridView, isCanvasView, onAddChild, onAddSibling }) => {
++  allItems?: Card[];
++  isSelected?: boolean;
++}> = ({ item, onCopy, onDelete, onUpdate, isGridView, isCanvasView, onAddChild, onAddSibling, allItems, isSelected }) => {
+   const [revealed, setRevealed] = useState(false);
+   const [copied, setCopied] = useState(false);
+-  const [isEditing, setIsEditing] = useState(false);
+-  
+-  const [editLabel, setEditLabel] = useState(item.label);
+-  const [editValue, setEditValue] = useState(item.value);
+-
+-  const [isEditingContent, setIsEditingContent] = useState(false);
++  const [copiedField, setCopiedField] = useState<string | null>(null);
++  const [isEditingContent, setIsEditingContent] = useState(() => !!item.isNew);
+   const [inlineValue, setInlineValue] = useState(item.value);
++  const [isEditingLabel, setIsEditingLabel] = useState(false);
++  const [inlineLabel, setInlineLabel] = useState(item.label || '');
++  const [isEditingDescription, setIsEditingDescription] = useState(false);
++  const [inlineDescription, setInlineDescription] = useState(item.description || '');
++  const [editingTodoIdx, setEditingTodoIdx] = useState<number | null>(null);
++  const [editingTodoText, setEditingTodoText] = useState('');
++
++  useEffect(() => {
++      setInlineValue(item.value);
++  }, [item.value]);
++
++  useEffect(() => {
++      setInlineDescription(item.description || '');
++  }, [item.description]);
++
++  useEffect(() => {
++      setInlineLabel(item.label || '');
++  }, [item.label]);
++
++  useEffect(() => {
++      if (item.isNew) {
++          // 清除 isNew 标识，因为已经在初始 state 中应用了编辑状态，无需再次更新触发闪烁
++          onUpdate({ isNew: false });
++      }
++  }, [item.isNew, onUpdate]);
++
++  const textareaRef = useRef<HTMLTextAreaElement>(null);
++
++  // 画布卡片被拉高时，输入区应填满可用空间；其余情况仍按内容自适应高度。
++  const syncTextareaLayout = useCallback((el: HTMLTextAreaElement | null) => {
++      if (!el) return;
++
++      const shouldFillCanvasSpace = Boolean(
++          isCanvasView &&
++          item.type !== 'mindmap' &&
++          item.height
++      );
++
++      if (shouldFillCanvasSpace) {
++          el.style.height = '100%';
++          el.style.overflowY = 'auto';
++          el.style.overscrollBehavior = 'contain';
++          return;
++      }
++
++      el.style.height = 'auto';
++      el.style.overflowY = 'hidden';
++      el.style.overscrollBehavior = '';
++      el.style.height = el.scrollHeight + 'px';
++  }, [isCanvasView, item.type, item.height]);
++
++  // 内容变化、或卡片尺寸变化（可能导致折行）时，自动调整输入区布局
++  useEffect(() => {
++      syncTextareaLayout(textareaRef.current);
++  }, [inlineValue, syncTextareaLayout, item.width, item.height, isEditingContent]);
+ 
+   useEffect(() => {
+-  }, [item.isNew, item.type, onUpdate]);
++      const el = textareaRef.current;
++      const parent = el?.parentElement;
++      if (!el || !parent || typeof ResizeObserver === 'undefined') return;
++
++      const observer = new ResizeObserver(() => {
++          syncTextareaLayout(el);
++      });
++
++      observer.observe(parent);
++      return () => observer.disconnect();
++  }, [syncTextareaLayout, isEditingContent]);
++
++  // 失焦时自动保存（笔记/文本卡始终编辑态的保存方式）
++  const handleContentBlur = () => {
++      if (inlineValue !== item.value) {
++          onUpdate({ value: inlineValue });
++      }
++  };
++
++  // 代码卡专用：退出编辑态并保存
++  const handleCodeSave = () => {
++      if (inlineValue !== item.value) {
++          onUpdate({ value: inlineValue });
++      }
++      setIsEditingContent(false);
++  };
+ 
+   const handleInlineSave = () => {
+       if (inlineValue !== item.value) {
+@@ -64,6 +152,23 @@ export const ItemCard: React.FC<{
+       setIsEditingContent(false);
+   };
+ 
++  // 笔记/文本卡的键盘处理：Enter 直接换行（原生行为），Esc 失焦
++  const handleTextKeyDown = (e: React.KeyboardEvent) => {
++      if (e.key === 'Escape') {
++          textareaRef.current?.blur();
++      }
++      // Enter 不做任何拦截，让 textarea 自然换行
++  };
++
++  // 代码卡的键盘处理：Enter 换行，Esc 退出编辑态
++  const handleCodeKeyDown = (e: React.KeyboardEvent) => {
++      if (e.key === 'Escape') {
++          handleCodeSave();
++      }
++      // Enter / Tab 等都不拦截，让 textarea 自然处理
++  };
++
++  // 保留旧的给思维导图节点用（Enter 保存退出）
+   const handleInlineKeyDown = (e: React.KeyboardEvent) => {
+       if (e.key === 'Enter' && !e.shiftKey) {
+           e.preventDefault();
+@@ -74,17 +179,29 @@ export const ItemCard: React.FC<{
+       }
+   };
+ 
++  const handleLabelSave = () => {
++      if (inlineLabel !== item.label) {
++          onUpdate({ label: inlineLabel });
++      }
++      setIsEditingLabel(false);
++  };
++
++  const handleLabelKeyDown = (e: React.KeyboardEvent) => {
++      if (e.key === 'Enter' && !e.shiftKey) {
++          e.preventDefault();
++          handleLabelSave();
++      } else if (e.key === 'Escape') {
++          setInlineLabel(item.label || '');
++          setIsEditingLabel(false);
++      }
++  };
++
+   const handleCopy = () => {
+     onCopy(item.value);
+     setCopied(true);
+     setTimeout(() => setCopied(false), 2000);
+   };
+ 
+-  const handleSave = () => {
+-    onUpdate({ label: editLabel, value: editValue });
+-    setIsEditing(false);
+-  };
+-
+   const TypeIcon = item.type === 'code' ? Terminal : item.type === 'password' ? Key : item.type === 'image' ? ImageIcon : item.type === 'note' ? StickyNote : item.type === 'link' ? Link2 : Type;
+ 
+     const [noteColorIdx, setNoteColorIdx] = useState(item.noteColor || 0);
+@@ -92,196 +209,303 @@ export const ItemCard: React.FC<{
+ 
+     const noteColor = NOTE_COLORS[noteColorIdx] || NOTE_COLORS[0];
+     const accentColor = TYPE_ACCENT[item.type] || TYPE_ACCENT.text;
++    
+ 
+     // ========== MINDMAP NODE ==========
+     if (item.type === 'mindmap' && isCanvasView) {
+         return (
+             <motion.div 
+-                initial={{ opacity: 0, scale: 0.8 }}
++                initial={{ opacity: 0, scale: item.isNew ? 1 : 0.8 }}
+                 animate={{ opacity: 1, scale: 1 }}
+                 transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+-                className="relative group/mm min-w-[200px]"
++                className="relative group/mm min-w-[130px]"
+             >
+-                <div className="bg-[#18181b] border border-white/10 hover:border-white/20 rounded-md shadow-[0_4px_12px_rgba(0,0,0,0.4)] transition-all text-gray-200">
+-                    <div className="px-4 py-3 text-[14px] w-full min-h-[44px] flex items-center justify-center text-center">
++                <div 
++                    className="border rounded-md transition-all"
++                    style={{ backgroundColor: 'var(--color-card-bg)', borderColor: 'var(--color-card-border)', color: 'var(--color-card-text)', boxShadow: 'var(--shadow-card)' }}
++                >
++                    <div className="px-3 py-1.5 text-[12px] w-full min-h-[30px] flex items-center justify-center text-center">
+                         {isEditingContent ? (
+-                            <TextareaAutosize
++                            <textarea
+                                 autoFocus
+                                 value={inlineValue}
+-                                onChange={e => setInlineValue(e.target.value)}
++                                onChange={e => { setInlineValue(e.target.value); syncTextareaLayout(e.target); }}
+                                 onBlur={handleInlineSave}
+                                 onKeyDown={handleInlineKeyDown}
+-                                className="w-full bg-transparent border-none text-center focus:outline-none resize-none font-medium text-white"
++                                className="w-full bg-transparent border-none text-center focus:outline-none resize-none font-medium"
++                                style={{ color: 'var(--color-card-text)', overflow: 'hidden' }}
++                                rows={1}
+                                 onPointerDownCapture={e => e.stopPropagation()}
+                             />
+                         ) : (
+-                            <div onDoubleClick={() => setIsEditingContent(true)} className="w-full break-words font-medium">
+-                                {item.value || <span className="text-gray-500/70 italic font-normal">中心主题</span>}
++                            <div onClick={(e) => setIsEditingContent(true)} className="w-full break-words font-medium" style={{ color: 'var(--color-card-text)' }}>
++                                {item.value || <span className="text-blue-400/50 italic font-normal">中心主题</span>}
+                             </div>
+                         )}
+                     </div>
+                 </div>
+-                
++
+                 {onAddChild && !isEditingContent && (
+                     <button 
+                         onClick={(e) => { e.stopPropagation(); onAddChild(); }}
+-                        className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 bg-teal-500 ring-[#18181b] text-white rounded-full flex items-center justify-center opacity-0 group-hover/mm:opacity-100 hover:scale-110 hover:bg-teal-400 shadow-lg transition-all z-50 ring-2 ring-[#0f172a] cursor-pointer"
++                        className="absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 bg-teal-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover/mm:opacity-100 hover:scale-110 hover:bg-teal-400 shadow-lg transition-all z-50 ring-2 cursor-pointer"
++                        style={{ '--tw-ring-color': 'var(--color-card-bg)' } as any}
+                         title="添加子节点"
+                     ><Plus size={12} /></button>
+                 )}
+                 {onAddSibling && !isEditingContent && (
+                     <button 
+                         onClick={(e) => { e.stopPropagation(); onAddSibling(); }}
+-                        className="absolute left-1/2 -bottom-2.5 -translate-x-1/2 w-5 h-5 bg-blue-500 ring-[#18181b] hover:bg-blue-400 text-white rounded-full flex items-center justify-center opacity-0 group-hover/mm:opacity-100 hover:scale-110 shadow-lg transition-all z-50 ring-2 ring-[#0f172a] cursor-pointer"
++                        className="absolute left-1/2 -bottom-2.5 -translate-x-1/2 w-5 h-5 bg-blue-500 hover:bg-blue-400 text-white rounded-full flex items-center justify-center opacity-0 group-hover/mm:opacity-100 hover:scale-110 shadow-lg transition-all z-50 ring-2 cursor-pointer"
++                        style={{ '--tw-ring-color': 'var(--color-card-bg)' } as any}
+                         title="添加同级节点"
+                     ><Plus size={12} /></button>
+                 )}
+-                <div className="absolute top-[-10px] right-[-10px] opacity-0 group-hover/mm:opacity-100 transition-opacity z-50">
+-                    <button 
+-                        onClick={(e) => { e.stopPropagation(); onDelete(); }}
+-                        className="p-1 px-1 text-white bg-red-500 hover:bg-red-400 rounded-full shadow-md cursor-pointer transition-colors"
+-                        title="删除"
+-                    ><X size={12} /></button>
+-                </div>
+-            </motion.div>
+-        );
+-    }
+ 
+-    // ========== EDIT MODE (all types) ==========
+-    if (isEditing) {
+-        return (
+-            <motion.div 
+-                initial={{ opacity: 0, scale: 0.95 }}
+-                animate={{ opacity: 1, scale: 1 }}
+-                className={`bg-surface border border-primary/50 rounded-xl p-4 shadow-lg ${isGridView ? 'col-span-1' : 'mb-3'} ${isCanvasView ? 'w-64' : ''}`}
+-                onPointerDownCapture={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}
+-                onMouseDownCapture={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}
+-                onTouchStartCapture={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}
+-            >
+-                <div className="flex flex-col gap-3">
+-                    <input 
+-                        value={editLabel} 
+-                        onChange={e => setEditLabel(e.target.value)}
+-                        className="bg-background border border-border rounded-lg px-3 py-1.5 text-sm text-white focus:border-primary focus:outline-none"
+-                        placeholder="名称"
+-                    />
+-                    {item.type === 'image' ? (
+-                        <input 
+-                            value={editValue} 
+-                            onChange={e => setEditValue(e.target.value)}
+-                            className="bg-background border border-border rounded-lg px-3 py-1.5 text-sm text-gray-300 focus:border-primary focus:outline-none"
+-                            placeholder="图片 URL"
+-                        />
+-                    ) : (
+-                        <textarea 
+-                            value={editValue} 
+-                            onChange={e => setEditValue(e.target.value)}
+-                            className="bg-background border border-border rounded-lg px-3 py-1.5 text-sm text-gray-300 font-mono h-24 focus:border-primary focus:outline-none resize-none"
+-                            placeholder="内容"
+-                        />
+-                    )}
+-                    <div className="flex justify-end gap-2">
+-                        <button onClick={() => setIsEditing(false)} className="text-xs px-3 py-1.5 rounded-lg hover:bg-white/5 text-gray-400">取消</button>
+-                        <button onClick={handleSave} className="flex items-center gap-1 text-xs bg-primary hover:bg-blue-600 text-white px-3 py-1.5 rounded-lg">
+-                            <Save size={14}/> 保存
+-                        </button>
+-                    </div>
+-                </div>
+             </motion.div>
+         );
+     }
+ 
++
++
+     // ========== IMAGE CARD ==========
+     if (item.type === 'image') {
++        const hasImage = !!item.value;
+         return (
+             <motion.div
+-                initial={{ opacity: 0, scale: 0.95, y: 10 }}
++                initial={{ opacity: 0, scale: item.isNew ? 1 : 0.95, y: item.isNew ? 0 : 10 }}
+                 animate={{ opacity: 1, scale: 1, y: 0 }}
+                 transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+-                className={`group ${isCanvasView ? 'w-[280px]' : isGridView ? 'h-full' : 'mb-3'} rounded-2xl overflow-hidden transition-all shadow-xl hover:shadow-2xl hover:-translate-y-1 bg-[#1e293b]/50 backdrop-blur-xl border border-white/10 hover:border-white/20 relative`}
++                className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} rounded-lg overflow-hidden transition hover:-translate-y-1 relative ${!hasImage ? 'border' : 'bg-transparent'}`}
++                style={{ boxShadow: 'var(--shadow-card)', ...(!hasImage ? { backgroundColor: 'var(--color-card-bg)', borderColor: 'var(--color-card-border)' } :), ...(isCanvasView ? { width: item.width || 280 } :) }}
+             >
+-                <div className="relative bg-transparent flex items-center justify-center min-h-[120px]">
++                <div className={`relative flex items-center justify-center bg-transparent ${isEditingContent ? 'min-h-[240px]' : 'min-h-[120px]'}`} onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}>
++                    {isEditingContent ? (
++                        <div className="flex flex-col gap-3 z-20 absolute inset-0 p-4 h-full justify-center rounded-md" style={{ backgroundColor: 'var(--color-surface)' }} onPointerDownCapture={e => e.stopPropagation()}>
++                            {!item.value && (
++                                <div className="flex flex-col gap-2 relative w-full flex-1 justify-center items-center rounded-lg border-2 border-dashed transition-colors hover:border-blue-500/50 group/upload" style={{ borderColor: 'var(--color-card-border)', backgroundColor: 'var(--color-input-bg)' }}>
++                                    <input
++                                        type="file"
++                                        accept="image/*"
++                                        onChange={(e) => {
++                                            const file = e.target.files?.[0];
++                                            if (file) {
++                                                const reader = new FileReader();
++                                                reader.onloadend = () => {
++                                                    onUpdate({ value: reader.result as string });
++                                                    setIsEditingContent(false);
++                                                };
++                                                reader.readAsDataURL(file);
++                                            }
++                                        }}
++                                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
++                                        title="点击上传本地图片"
++                                    />
++                                    <div className="w-10 h-10 rounded-full bg-blue-500/10 text-blue-500 flex items-center justify-center mb-1 group-hover/upload:scale-110 transition-transform">
++                                        <ImageIcon size={20} />
++                                    </div>
++                                    <span className="text-[13px] font-medium" style={{ color: 'var(--color-text)' }}>点击上传本地图片</span>
++                                </div>
++                            )}
++                            
++                            {!item.value && <div className="text-[11px] font-bold text-center text-th-muted uppercase tracking-widest my-1 select-none">或使用网络链接</div>}
++
++                            {item.value && (
++                                <input
++                                    autoFocus
++                                    value={inlineLabel}
++                                    onChange={e => setInlineLabel(e.target.value)}
++                                    className="w-full text-[12px] font-semibold focus:outline-none px-3 py-2 border rounded-md"
++                                    style={{ backgroundColor: 'var(--color-input-bg)', borderColor: 'var(--color-card-border)', color: 'var(--color-text)' }}
++                                    placeholder="输入图片标题 (可选)"
++                                    onKeyDown={e => {
++                                        if (e.key === 'Enter') {
++                                            onUpdate({ label: inlineLabel, value: inlineValue });
++                                            setIsEditingContent(false);
++                                        }
++                                    }}
++                                />
++                            )}
++                            <textarea
++                                value={inlineValue}
++                                onChange={e => setInlineValue(e.target.value)}
++                                placeholder="输入/粘贴图片 URL 后确定"
++                                className={`w-full text-[12px] font-mono focus:outline-none resize-none px-3 py-2 border rounded-md ${!item.value ? 'flex-shrink-0' : ''}`}
++                                style={{ backgroundColor: 'var(--color-input-bg)', borderColor: 'var(--color-card-border)', color: 'var(--color-card-text-secondary)' }}
++                                rows={item.value ? 2 : 1}
++                            />
++                            <button onClick={() => {
++                                onUpdate({ label: inlineLabel, value: inlineValue });
++                                setIsEditingContent(false);
++                            }} className="w-full bg-blue-600 hover:bg-blue-500 text-white text-[13px] py-2 rounded-md mt-1 font-medium transition-colors">确定</button>
++                        </div>
++                    ) : null}
++                    
+                     {item.value ? (
+-                        <div className="relative w-full h-auto">
+-                            <img src={item.value} alt={item.label} className="w-full h-auto object-cover block" referrerPolicy="no-referrer" />
+-                            {item.label && <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent pt-10 pb-3 px-4 text-[13px] font-medium text-white truncate">{item.label}</div>}
++                        <div className="relative w-full h-auto flex" onClick={(e) => { if (isSelected) { setInlineLabel(item.label || ''); setInlineValue(item.value); setIsEditingContent(true); } }}>
++                            <img draggable={false} src={item.value} alt={item.label} className={`w-full h-auto object-cover block select-none pointer-events-none rounded-lg border-2 transition-colors ${isSelected ? 'border-blue-500' : 'border-transparent group-hover:border-blue-500/50'}`} referrerPolicy="no-referrer" />
++                            {item.label && <div className="absolute bottom-0 left-0 right-1 mb-1 mx-1 p-2 bg-black/60 backdrop-blur-md text-[12px] text-gray-200 whitespace-pre-wrap leading-relaxed rounded-b-lg border-t border-white/10 z-0">{item.label}</div>}
+                         </div>
+                     ) : (
+-                        <div className="py-10 flex flex-col w-full items-center gap-2 text-gray-500/50">
+-                            <ImageIcon size={28} className="opacity-40" />
+-                            <span className="text-[12px] italic select-none">暂无图片</span>
+-                        </div>
++                        !isEditingContent && (
++                            <div onClick={(e) => setIsEditingContent(true)} className="py-12 flex flex-col w-full cursor-text hover:text-gray-300 items-center gap-3 text-gray-500 transition-colors">
++                                <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center">
++                                    <ImageIcon size={24} className="opacity-60 text-blue-400" />
++                                </div>
++                                <span className="text-[13px] font-medium select-none">点击选中, 再次点击添加图片地址</span>
++                            </div>
++                        )
+                     )}
+-                    <div className="absolute top-3 right-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+-                        
+-                        <button onClick={onDelete} className="p-1.5 text-red-400 bg-black/40 hover:bg-black/60 hover:text-red-300 backdrop-blur-md rounded-md transition-colors" title="删除"><Trash2 size={13} /></button>
+-                    </div>
+                 </div>
+             </motion.div>
+         );
+     }
+-    // ========== NOTE CARD ==========
+-    if (item.type === 'note') {
+-        const bgColors = ['#fde68a', '#fbcfe8', '#bfdbfe', '#bbf7d0', '#e5e7eb', '#18181b', '#451a03'];
+-        const textColors = ['#92400e', '#9d174d', '#1e3a8a', '#166534', '#374151', '#d1d5db', '#fcd34d'];
+-        const cIdx = Math.min(noteColorIdx, 6) || 0;
+-        const currentBg = bgColors[cIdx];
+-        const currentText = textColors[cIdx];
++    // ========== TODO CARD ==========
++    if (item.type === 'todo') {
++        const lines = inlineValue ? inlineValue.split('\n') : [];
+ 
+         return (
+             <motion.div
+-                initial={{ opacity: 0, scale: 0.95 }}
++                initial={{ opacity: 0, scale: item.isNew ? 1 : 0.95 }}
+                 animate={{ opacity: 1, scale: 1 }}
+                 transition={{ duration: 0.15 }}
+-                className={`group ${isCanvasView ? 'w-[260px]' : isGridView ? 'h-full' : 'mb-3'} rounded-md overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.4)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.6)] transition-all relative`}
+-                style={{ backgroundColor: currentBg, border: cIdx === 5 ? '1px solid rgba(255,255,255,0.1)' : 'none' }}
++                className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} border rounded-lg overflow-hidden transition-shadow flex flex-col`}
++                style={{ backgroundColor: 'var(--color-card-bg)', borderColor: 'var(--color-card-border)', boxShadow: 'var(--shadow-card)', ...(isCanvasView ? { width: item.width || 320, height: item.height ? item.height : undefined } :) }}
+             >
+-                <div className="flex items-center justify-between px-3 pt-2 pb-1  select-none" style={{ color: currentText }}>
+-                    <div className="flex items-center gap-1.5 overflow-hidden opacity-70">
+-                        <StickyNote size={13} className="flex-shrink-0" />
+-                        {item.label && <span className="text-[11px] font-semibold truncate uppercase tracking-wider select-none">{item.label}</span>}
+-                    </div>
+-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+-                        <button onClick={() => setShowColorPicker(!showColorPicker)} className="p-1 px-1.5 hover:bg-black/10 rounded-sm transition-colors" title="颜色"><Palette size={13} /></button>
+-                        
+-                        <button onClick={onDelete} className="p-1 px-1.5 hover:bg-black/10 hover:text-red-700 rounded-sm transition-colors" title="删除"><Trash2 size={13} /></button>
++                {/* 标题控制区 */}
++                <div className="flex items-center justify-between px-3 py-2 border-b select-none" style={{ backgroundColor: 'var(--color-card-header)', borderColor: 'var(--color-card-border)' }} onPointerDownCapture={e => { if (isEditingLabel) e.stopPropagation(); }}>
++                    <div className="flex items-center gap-2 overflow-hidden w-full">
++                        <List size={13} className="flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
++                        {isEditingLabel ? (
++                            <input
++                                autoFocus
++                                value={inlineLabel}
++                                onChange={e => setInlineLabel(e.target.value)}
++                                onBlur={handleLabelSave}
++                                onKeyDown={handleLabelKeyDown}
++                                className="text-[12px] font-semibold truncate focus:outline-none flex-1 min-w-0 border-b bg-transparent"
++                                style={{ borderColor: 'var(--color-primary)', color: 'var(--color-text)' }}
++                                placeholder="输入清单名称..."
++                            />
++                        ) : (
++                            <div onClick={(e) => setIsEditingLabel(true)} className={`text-[12px] font-semibold truncate cursor-text transition-colors flex-1 min-w-0`} style={{ color: 'var(--color-card-text)' }} title={item.label}>
++                                {item.label || <span className="italic" style={{ color: 'var(--color-text-muted)' }}>待办清单</span>}
++                            </div>
++                        )}
+                     </div>
+                 </div>
+ 
+-                {showColorPicker && (
+-                    <div className="flex flex-wrap justify-between gap-1.5 px-3 py-2 bg-black/5" onPointerDownCapture={e => e.stopPropagation()}>
+-                        {bgColors.map((c, i) => (
+-                            <button
+-                                key={i}
+-                                onClick={() => { setNoteColorIdx(i); setShowColorPicker(false); onUpdate({ noteColor: i }); }}
+-                                className={`w-5 h-5 rounded-full border border-black/10 transition-transform hover:scale-110 ${noteColorIdx === i ? 'ring-2 ring-black/30' : ''}`}
+-                                style={{ background: c }}
+-                            />
+-                        ))}
++                {/* 清单列表区 */}
++                <div 
++                    className="flex flex-col flex-1 bg-transparent p-1.5" 
++                    onPointerDownCapture={e => e.stopPropagation()}
++                   
++                >
++                    <div className={`flex flex-col ${isCanvasView ? 'flex-1 overflow-y-auto custom-scrollbar-mac' : 'max-h-64 overflow-y-auto'}`}>
++                        {lines.map((line, idx) => {
++                            const isChecked = line.startsWith('- [x] ') || line.startsWith('[x] ');
++                            const isTodo = line.startsWith('- [ ] ') || line.startsWith('[ ] ') || isChecked;
++                            const rawText = isTodo ? line.replace(/^[-]?[ ]?\[[ x]\] /, '') : line;
++                            
++                            return (
++                                <div key={idx} className="group/item relative flex items-center justify-between py-2 px-3 rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors border-b last:border-0" style={{ borderColor: 'var(--color-card-border)', color: 'var(--color-card-text)' }}>
++                                    <div className="flex items-center gap-3 flex-1 min-w-0">
++                                        <div 
++                                            className="cursor-pointer transition-colors"
++                                            onClick={() => {
++                                                const newLines = [...lines];
++                                                newLines[idx] = (isChecked ? '- [ ] ' : '- [x] ') + rawText;
++                                                const newVal = newLines.join('\n');
++                                                setInlineValue(newVal);
++                                                onUpdate({ value: newVal });
++                                            }}
++                                        >
++                                            {isChecked ? <CheckSquare size={16} className="text-green-500" /> : <Square size={16} rx={3} />}
++                                        </div>
++                                        
++                                        {editingTodoIdx === idx ? (
++                                            <input
++                                                autoFocus
++                                                value={editingTodoText}
++                                                onChange={e => setEditingTodoText(e.target.value)}
++                                                onBlur={() => {
++                                                    const newLines = [...lines];
++                                                    if (!editingTodoText.trim()) {
++                                                        newLines.splice(idx, 1);
++                                                    } else {
++                                                        newLines[idx] = (isChecked ? '- [x] ' : '- [ ] ') + editingTodoText;
++                                                    }
++                                                    const newVal = newLines.join('\n');
++                                                    setInlineValue(newVal);
++                                                    onUpdate({ value: newVal });
++                                                    setEditingTodoIdx(null);
++                                                }}
++                                                onKeyDown={e => {
++                                                    if (e.key === 'Enter') {
++                                                        e.preventDefault();
++                                                        e.currentTarget.blur();
++                                                    }
++                                                }}
++                                                className="flex-1 bg-transparent border-none outline-none text-[13.5px] min-w-0"
++                                            />
++                                        ) : (
++                                            <span 
++                                                className={`text-[13.5px] truncate flex-1 cursor-text ${isChecked ? 'line-through opacity-40' : ''}`}
++                                                onClick={() => {
++                                                    setEditingTodoIdx(idx);
++                                                    setEditingTodoText(rawText);
++                                                }}
++                                            >
++                                                {rawText || '...'}
++                                            </span>
++                                        )}
++                                    </div>
++                                    <div className="flex items-center gap-2 opacity-0 group-hover/item:opacity-100 transition-opacity ml-2">
++                                        <button 
++                                            onClick={(e) => {
++                                                e.stopPropagation();
++                                                setEditingTodoIdx(idx);
++                                                setEditingTodoText(rawText);
++                                            }}
++                                            className="w-6 h-6 rounded-full bg-white text-black shadow-[0_1px_3px_rgba(0,0,0,0.2)] flex items-center justify-center transition-transform hover:scale-110 flex-shrink-0" 
++                                            title="编辑"
++                                        >
++                                            <Edit2 size={12} strokeWidth={2.5} />
++                                        </button>
++                                        <button 
++                                            onClick={(e) => {
++                                                e.stopPropagation();
++                                                const newLines = [...lines];
++                                                newLines.splice(idx, 1);
++                                                const newVal = newLines.join('\n');
++                                                setInlineValue(newVal);
++                                                onUpdate({ value: newVal });
++                                            }}
++                                            className="p-1 px-1.5 flex-shrink-0 flex items-center justify-center text-th-secondary hover:text-red-500 rounded-sm transition-colors" 
++                                            title="删除"
++                                        >
++                                            <Trash2 size={15} />
++                                        </button>
++                                    </div>
++                                </div>
++                            );
++                        })}
+                     </div>
+-                )}
+-
+-                <div className="px-3 pb-4 pt-1" onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}>
+-                    {isEditingContent ? (
+-                        <textarea
+-                            autoFocus
+-                            value={inlineValue}
+-                            onChange={e => setInlineValue(e.target.value)}
+-                            onBlur={handleInlineSave}
+-                            onKeyDown={handleInlineKeyDown}
+-                            className="w-full bg-transparent border-none focus:outline-none resize-none min-h-[120px] text-[14px] leading-relaxed"
+-                            style={{ color: currentText }}
+-                            onPointerDownCapture={e => e.stopPropagation()}
+-                        />
+-                    ) : (
+-                        <div 
+-                            onDoubleClick={() => setIsEditingContent(true)}
+-                            className={`text-[14px] leading-relaxed whitespace-pre-wrap cursor-text min-h-[120px] ${isGridView ? 'overflow-y-auto max-h-48' : ''}`}
+-                            style={{ color: currentText }}
+-                        >
+-                            {item.value || <span className="opacity-40 italic">点击输入内容...</span>}
+-                        </div>
+-                    )}
++                
++                    <button 
++                        onClick={() => {
++                            const val = inlineValue ? inlineValue + '\n- [ ] ' : '- [ ] ';
++                            setInlineValue(val);
++                            onUpdate({ value: val });
++                            const newIdx = inlineValue ? inlineValue.split('\n').length : 0;
++                            setEditingTodoIdx(newIdx);
++                            setEditingTodoText("");
++                        }} 
++                        className="mt-2 mx-1 flex items-center justify-center py-2.5 bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 border-none rounded-md transition-colors"
++                        style={{ color: 'var(--color-text-muted)' }}
++                    >
++                        <Plus size={16} />
++                    </button>
+                 </div>
+             </motion.div>
+         );
+@@ -289,39 +513,77 @@ export const ItemCard: React.FC<{
+     // ========== CODE CARD ==========
+     if (item.type === 'code') {
+         const lang = item.label || 'javascript';
++        const prismLang = LANG_MAP[lang.toLowerCase()] || lang.toLowerCase();
+         return (
+             <motion.div
+-                initial={{ opacity: 0, scale: 0.95 }}
++                initial={{ opacity: 0, scale: item.isNew ? 1 : 0.95 }}
+                 animate={{ opacity: 1, scale: 1 }}
+                 transition={{ duration: 0.15 }}
+-                className={`group ${isCanvasView ? 'w-auto min-w-[300px] max-w-[500px]' : isGridView ? 'h-full' : 'mb-3'} bg-[#18181b] border border-white/10 hover:border-white/30 rounded-md overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.4)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.6)] transition-all relative `}
++                className={`group ${isCanvasView ? 'min-w-[300px]' : isGridView ? 'h-full' : 'mb-3'} border rounded-lg overflow-hidden transition-shadow relative flex flex-col`}
++                style={{ backgroundColor: 'var(--color-card-bg)', borderColor: 'var(--color-card-border)', boxShadow: 'var(--shadow-card)', ...(isCanvasView ? { width: item.width || 400, height: item.height ? item.height : undefined } :) }}
+             >
+-                <div className="flex items-center justify-between px-3 py-1.5 bg-[#27272a] border-b border-white/5 select-none">
+-                    <span className="text-[11px] font-mono font-medium text-gray-400 select-none uppercase tracking-widest">{lang}</span>
+-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+-                        <button onClick={handleCopy} className={`p-1 rounded-sm transition-colors ${copied ? 'text-green-400' : 'text-gray-400 hover:text-white hover:bg-[#3f3f46]'}`} title="复制">
++            <div className="flex items-center justify-between px-3 py-1.5 border-b select-none" style={{ backgroundColor: 'var(--color-card-header)', borderColor: 'var(--color-card-border)' }} onPointerDownCapture={e => { if (isEditingLabel) e.stopPropagation(); }}>
++                {isEditingLabel ? (
++                    <input 
++                        autoFocus
++                        value={inlineLabel}
++                        onChange={e => setInlineLabel(e.target.value)}
++                        onBlur={handleLabelSave}
++                        onKeyDown={handleLabelKeyDown}
++                        className="text-[11px] px-1 py-0.5 border rounded focus:outline-none w-24 font-mono"
++                        style={{ backgroundColor: 'var(--color-input-bg)', borderColor: 'var(--color-primary)', color: 'var(--color-text)' }}
++                    />
++                ) : (
++                    <span onClick={(e) => setIsEditingLabel(true)} className="text-[11px] font-mono font-medium select-none uppercase tracking-widest cursor-text px-1 -ml-1 rounded transition-colors" style={{ color: 'var(--color-primary)' }}>{lang || 'JAVASCRIPT'}</span>
++                )}
++                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
++                        <button onClick={handleCopy} className={`p-1 rounded-sm transition-colors ${copied ? 'text-green-500' : 'text-th-secondary hover:text-th hover:bg-th-surface2'}`} title="复制">
+                             {copied ? <Check size={13} /> : <Copy size={13} />}
+                         </button>
+-                        
+-                        <button onClick={onDelete} className="p-1 text-gray-400 hover:text-red-400 rounded-sm hover:bg-[#3f3f46]" title="删除"><Trash2 size={13} /></button>
+                     </div>
+                 </div>
+-                <div className="p-3 bg-[#18181b]" onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}>
++                <div 
++                    className={`p-3 flex-1 flex flex-col ${isCanvasView ? 'overflow-hidden min-h-0' : ''}`} 
++                    style={{ backgroundColor: 'var(--color-card-bg)', ...(isCanvasView && !item.height ? { maxHeight: 300 } :) }} 
++                    onClick={() => { if (isEditingContent && textareaRef.current) textareaRef.current.focus(); }}
++                    onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}
++                >
+                     {isEditingContent ? (
+-                        <TextareaAutosize
++                        <textarea
+                             autoFocus
++                            ref={textareaRef}
+                             value={inlineValue}
+-                            onChange={e => setInlineValue(e.target.value)}
+-                            onBlur={handleInlineSave}
+-                            onKeyDown={handleInlineKeyDown}
+-                            className="w-full bg-transparent text-[13px] text-gray-300 font-mono focus:outline-none resize-none selection:bg-blue-500/30"
++                            onChange={e => { setInlineValue(e.target.value); syncTextareaLayout(e.target); }}
++                            onBlur={handleCodeSave}
++                            onKeyDown={handleCodeKeyDown}
++                            className={`w-full flex-1 ${isCanvasView ? 'min-h-0' : 'min-h-[40px]'} bg-transparent text-[13px] font-mono focus:outline-none resize-none selection:bg-blue-500/30 whitespace-pre leading-relaxed`}
++                            style={{ color: 'var(--color-card-text-secondary)' }}
++                            rows={3}
+                             onPointerDownCapture={e => e.stopPropagation()}
+                         />
+                     ) : (
+-                        <div onDoubleClick={() => setIsEditingContent(true)}
+-                            className={`text-[13px] text-gray-300 font-mono whitespace-pre cursor-text min-h-[40px] selection:bg-blue-500/30 ${isGridView ? 'overflow-y-auto max-h-48' : ''}`}
++                        <div
++                            onClick={() => setIsEditingContent(true)}
++                            className={`cursor-text flex-1 ${isCanvasView ? 'min-h-0 overflow-auto' : 'min-h-[40px]'} ${!isCanvasView && isGridView ? 'overflow-y-auto max-h-48' : ''}`}
++                            style={{ overscrollBehavior: isCanvasView && item.height ? 'contain' : undefined }}
+                         >
+-                            {item.value || <span className="text-gray-600 italic select-none">点击输入代码...</span>}
++                            {item.value ? (
++                                <Highlight theme={themes.nightOwl} code={item.value} language={prismLang as any}>
++                                    {({ tokens, getLineProps, getTokenProps }) => (
++                                        <pre className="text-[13px] font-mono whitespace-pre leading-relaxed bg-transparent m-0 p-0 overflow-visible">
++                                            {tokens.map((line, i) => (
++                                                <div key={i} {...getLineProps({ line })}>
++                                                    {line.map((token, key) => (
++                                                        <span key={key} {...getTokenProps({ token })} />
++                                                    ))}
++                                                </div>
++                                            ))}
++                                        </pre>
++                                    )}
++                                </Highlight>
++                            ) : (
++                                <span className="italic select-none text-[13px] font-mono" style={{ color: 'var(--color-text-muted)' }}>点击输入代码...</span>
++                            )}
+                         </div>
+                     )}
+                 </div>
+@@ -330,52 +592,114 @@ export const ItemCard: React.FC<{
+     }
+     // ========== PASSWORD CARD ==========
+     if (item.type === 'password') {
++        const copyField = (field: string, value: string) => {
++            navigator.clipboard.writeText(value);
++            setCopiedField(field);
++            setTimeout(() => setCopiedField(null), 2000);
++        };
++        const copyAll = () => {
++            navigator.clipboard.writeText(`标题: ${item.description || '账号密码'}\n用户名: ${item.label || ''}\n密码: ${item.value}`);
++            setCopiedField('all');
++            setTimeout(() => setCopiedField(null), 2000);
++        };
++
++        const handleDescriptionSave = () => {
++            if (inlineDescription !== item.description) {
++                onUpdate({ description: inlineDescription });
++            }
++            setIsEditingDescription(false);
++        };
++
++        const handleDescriptionKeyDown = (e: React.KeyboardEvent) => {
++            if (e.key === 'Enter') handleDescriptionSave();
++            if (e.key === 'Escape') setIsEditingDescription(false);
++        };
++
+         return (
+             <motion.div
+-                initial={{ opacity: 0, scale: 0.95 }}
++                initial={{ opacity: 0, scale: item.isNew ? 1 : 0.95 }}
+                 animate={{ opacity: 1, scale: 1 }}
+                 transition={{ duration: 0.15 }}
+-                className={`group ${isCanvasView ? 'w-[280px]' : isGridView ? 'h-full' : 'mb-3'} bg-[#18181b] border border-white/10 hover:border-white/30 rounded-md overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.4)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.6)] transition-all p-4 flex flex-col  relative`}
++                className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} border rounded-lg overflow-hidden transition p-3 flex flex-col relative`}
++                style={{ backgroundColor: 'var(--color-card-bg)', borderColor: 'var(--color-card-border)', boxShadow: 'var(--shadow-card)', ...(isCanvasView ? { width: item.width || 300 } :) }}
+             >
+-                <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+-                    
+-                    <button onClick={onDelete} className="p-1 text-gray-400 hover:text-red-400 rounded-sm hover:bg-[#3f3f46]" title="删除"><Trash2 size={13} /></button>
+-                </div>
+-                <div className="flex items-center gap-2 mb-3 select-none">
+-                    <Key size={14} className="text-gray-500" />
+-                    <span className="text-[13px] font-semibold text-gray-300 tracking-wide">账号密码</span>
++                {/* Header (Title) */}
++                <div className="flex items-center justify-between mb-3 select-none" onPointerDownCapture={e => { if (isEditingDescription) e.stopPropagation(); }}>
++                    <div className="flex items-center gap-2 flex-1 min-w-0 mr-2">
++                        <Key size={14} style={{ color: 'var(--color-primary)' }} className="flex-shrink-0" />
++                        {isEditingDescription ? (
++                            <input
++                                autoFocus
++                                value={inlineDescription}
++                                onChange={e => setInlineDescription(e.target.value)}
++                                onBlur={handleDescriptionSave}
++                                onKeyDown={handleDescriptionKeyDown}
++                                className="w-full text-[13px] font-semibold tracking-wide focus:outline-none border-b bg-transparent"
++                                style={{ borderColor: 'var(--color-primary)', color: 'var(--color-card-text)' }}
++                            />
++                        ) : (
++                            <div onClick={(e) => setIsEditingDescription(true)} className="text-[13px] font-semibold tracking-wide truncate cursor-text hover:opacity-80 transition-opacity" style={{ color: 'var(--color-card-text)' }}>
++                                {item.description || '账号密码'}
++                            </div>
++                        )}
++                    </div>
++                    <button onClick={(e) => { e.stopPropagation(); copyAll(); }} className={`p-1 px-2 flex-shrink-0 rounded text-[11px] transition-colors ${copiedField === 'all' ? 'text-green-500 bg-green-500/10' : 'text-th-secondary hover:text-th hover:bg-th-surface2'}`} title="复制全部">
++                        {copiedField === 'all' ? <Check size={13} /> : <span className="flex items-center gap-1"><Copy size={11} />全部</span>}
++                    </button>
+                 </div>
+-                <div className="mb-3">
+-                    <div className="text-[10px] font-semibold text-gray-500 mb-1 uppercase tracking-widest select-none">用户名</div>
+-                    <div className="text-[13px] font-medium text-gray-200 break-all bg-[#27272a] px-3 py-1.5 rounded border border-white/5 select-text">{item.label || '暂无'}</div>
++                
++                {/* User Row */}
++                <div className="flex items-center gap-2 mb-2" onPointerDownCapture={e => { if (isEditingLabel) e.stopPropagation(); }}>
++                    <div className="text-[10px] font-bold text-th-muted uppercase tracking-wider select-none w-10 text-right">User</div>
++                    <div className="flex-1 min-w-0">
++                        {isEditingLabel ? (
++                            <input
++                                autoFocus
++                                value={inlineLabel}
++                                onChange={e => setInlineLabel(e.target.value)}
++                                onBlur={handleLabelSave}
++                                onKeyDown={handleLabelKeyDown}
++                                className="w-full text-[12px] focus:outline-none px-2 py-1 border rounded"
++                                style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-primary)', color: 'var(--color-text)' }}
++                            />
++                        ) : (
++                            <div onClick={(e) => setIsEditingLabel(true)} className="text-[12px] font-medium truncate px-2 py-1 rounded border cursor-text transition-colors" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-card-border)', color: 'var(--color-card-text)' }}>{item.label || <span className="opacity-40 italic">空用户名</span>}</div>
++                        )}
++                    </div>
++                    <button onClick={(e) => { e.stopPropagation(); copyField('user', item.label || ''); }} className={`p-1 rounded transition-colors flex-shrink-0 ${copiedField === 'user' ? 'text-green-500 bg-green-500/10' : 'text-th-secondary hover:text-th hover:bg-th-surface2'}`} title="复制用户名">
++                        {copiedField === 'user' ? <Check size={13} /> : <Copy size={13} />}
++                    </button>
+                 </div>
+-                <div className="relative" onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}>
+-                    <div className="text-[10px] font-semibold text-gray-500 mb-1 uppercase tracking-widest select-none">密码</div>
+-                    {isEditingContent ? (
+-                        <TextareaAutosize
+-                            autoFocus
+-                            value={inlineValue}
+-                            onChange={e => setInlineValue(e.target.value)}
+-                            onBlur={handleInlineSave}
+-                            onKeyDown={handleInlineKeyDown}
+-                            className="w-full bg-[#27272a] text-[13px] text-gray-300 font-mono focus:outline-none resize-none px-3 py-1.5 border border-white/10 rounded shadow-inner"
+-                            onPointerDownCapture={e => e.stopPropagation()}
+-                        />
+-                    ) : (
+-                        <div onDoubleClick={() => setIsEditingContent(true)} className="flex items-center justify-between cursor-text bg-[#27272a] border border-white/5 rounded px-3 py-1.5 group/pwd hover:bg-[#3f3f46] transition-colors">
+-                            <code className="text-[13px] font-mono text-gray-300 flex-1 truncate select-none">
+-                                {revealed ? item.value : '•'.repeat(Math.min(item.value.length, 24) || 12)}
+-                            </code>
+-                            <div className="flex items-center gap-1 opacity-50 group-hover/pwd:opacity-100 transition-opacity">
+-                                <button onClick={(e) => { e.stopPropagation(); setRevealed(!revealed); }} className="p-1 text-gray-400 hover:text-white rounded-sm hover:bg-[#3f3f46]" title={revealed ? '隐藏' : '显示'}>
+-                                    {revealed ? <EyeOff size={13} /> : <Eye size={13} />}
+-                                </button>
+-                                <button onClick={(e) => { e.stopPropagation(); handleCopy(); }} className={`p-1 rounded-sm hover:bg-[#3f3f46] ${copied ? 'text-green-400' : 'text-gray-400 hover:text-white'}`} title="复制">
+-                                    {copied ? <Check size={13} /> : <Copy size={13} />}
++
++                {/* Pass Row */}
++                <div className="flex items-center gap-2" onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}>
++                    <div className="text-[10px] font-bold text-th-muted uppercase tracking-wider select-none w-10 text-right">Pass</div>
++                    <div className="flex-1 min-w-0 relative">
++                        {isEditingContent ? (
++                            <textarea
++                                autoFocus
++                                value={inlineValue}
++                                onChange={e => setInlineValue(e.target.value)}
++                                onBlur={handleInlineSave}
++                                onKeyDown={handleInlineKeyDown}
++                                className="w-full text-[12px] font-mono focus:outline-none px-2 py-1 border rounded resize-none"
++                                style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-primary)', color: 'var(--color-text)' }}
++                                rows={1}
++                            />
++                        ) : (
++                            <div onClick={(e) => setIsEditingContent(true)} className="flex items-center justify-between cursor-text border rounded px-2 py-1 transition-colors relative" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-card-border)' }}>
++                                <code className="text-[12px] font-mono flex-1 truncate select-none mr-6" style={{ color: 'var(--color-card-text-secondary)' }}>
++                                    {revealed ? item.value : '•'.repeat(Math.min(item.value?.length || 0, 8))}
++                                </code>
++                                <button onClick={(e) => { e.stopPropagation(); setRevealed(!revealed); }} className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-th-secondary hover:text-th hover:bg-th-surface2 rounded" title={revealed ? '隐藏' : '显示'}>
++                                    {revealed ? <EyeOff size={11} /> : <Eye size={11} />}
+                                 </button>
+                             </div>
+-                        </div>
+-                    )}
++                        )}
++                    </div>
++                    <button onClick={(e) => { e.stopPropagation(); copyField('pwd', item.value); }} className={`p-1 rounded transition-colors flex-shrink-0 ${copiedField === 'pwd' ? 'text-green-500 bg-green-500/10' : 'text-th-secondary hover:text-th hover:bg-th-surface2'}`} title="复制密码">
++                        {copiedField === 'pwd' ? <Check size={13} /> : <Copy size={13} />}
++                    </button>
+                 </div>
+             </motion.div>
+         );
+@@ -383,45 +707,206 @@ export const ItemCard: React.FC<{
+     // ========== LINK CARD ==========
+     if (item.type === 'link') {
+         let urlHost = '未知链接';
++        let isYoutube = false;
++        let isBilibili = false;
++        let isGithub = false;
++        let youtubeId = '';
++        let bvId = '';
++        let extractedThumbnailUrl = item.thumbnailUrl || '';
++
+         try {
+             if (item.value && item.value.startsWith('http')) {
+-                urlHost = new URL(item.value).hostname;
++                const urlObj = new URL(item.value);
++                urlHost = urlObj.hostname;
++
++                if (urlHost.includes('youtube.com') || urlHost.includes('youtu.be')) {
++                    isYoutube = true;
++                    const match = item.value.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|shorts)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/);
++                    if (match && match[1]) {
++                        youtubeId = match[1];
++                        if (!extractedThumbnailUrl) {
++                            extractedThumbnailUrl = `https://img.youtube.com/vi/${youtubeId}/mqdefault.jpg`;
++                        }
++                    }
++                } else if (urlHost.includes('bilibili.com')) {
++                    isBilibili = true;
++                    const bvMatch = item.value.match(/\/(BV[a-zA-Z0-9]+)/);
++                    if (bvMatch) bvId = bvMatch[1];
++                } else if (urlHost.includes('github.com')) {
++                    isGithub = true;
++                }
+             }
+         } catch (e) {
+             urlHost = item.value;
+         }
+ 
++        // Automatic Metadata Fetching Hook
++        const hasFetchedMeta = useRef(false);
++        useEffect(() => {
++             if (!item.value || !item.value.startsWith('http')) return;
++             if (item.label && item.thumbnailUrl) return;
++             if (hasFetchedMeta.current) return;
++             hasFetchedMeta.current = true;
++
++             // Bilibili: 通过 Vite 本地代理获取（解决 CORS）
++             try {
++                 const urlObj = new URL(item.value);
++                 if (urlObj.hostname.includes('bilibili.com')) {
++                     const bvMatch = item.value.match(/(BV[a-zA-Z0-9]+)/);
++                     if (bvMatch) {
++                         fetch(`/api/bilibili/x/web-interface/view?bvid=${bvMatch[1]}`)
++                             .then(r => r.json())
++                             .then(d => {
++                                 if (d.code === 0 && d.data) {
++                                     const updates: Partial<Card> =;
++                                     if (d.data.title && !item.label) updates.label = d.data.title;
++                                     if (d.data.desc && !item.description) updates.description = d.data.desc;
++                                     if (d.data.pic && !item.thumbnailUrl) {
++                                         // B站封面图用 https 并通过图片代理避免防盗链
++                                         const pic = d.data.pic.replace(/^http:/, 'https:');
++                                         updates.thumbnailUrl = pic;
++                                     }
++                                     if (Object.keys(updates).length > 0) onUpdate(updates);
++                                 }
++                             }).catch(e => console.warn('Bilibili API error:', e));
++                         return;
++                     }
++                 }
++             } catch(e)
++
++             // YouTube: noembed 专用（更稳定）
++             try {
++                 const urlObj = new URL(item.value);
++                 if (urlObj.hostname.includes('youtube.com') || urlObj.hostname.includes('youtu.be')) {
++                     fetch(`https://noembed.com/embed?url=${encodeURIComponent(item.value)}`)
++                         .then(r => r.json())
++                         .then(d => {
++                             const updates: Partial<Card> =;
++                             if (d.title && !item.label) updates.label = d.title;
++                             if (d.thumbnail_url && !item.thumbnailUrl) updates.thumbnailUrl = d.thumbnail_url;
++                             if (Object.keys(updates).length > 0) onUpdate(updates);
++                         }).catch(() =>);
++                     return;
++                 }
++             } catch(e)
++
++             // 通用 fallback: Microlink API
++             fetch(`https://api.microlink.io?url=${encodeURIComponent(item.value)}`)
++                 .then(res => res.json())
++                 .then(data => {
++                     if (data.status === 'success') {
++                         const updates: Partial<Card> =;
++                         if (data.data.title && !item.label) updates.label = data.data.title;
++                         if (data.data.description && !item.description) updates.description = data.data.description;
++                         if (data.data.image?.url && !item.thumbnailUrl) updates.thumbnailUrl = data.data.image.url;
++                         else if (data.data.logo?.url && !item.thumbnailUrl) updates.thumbnailUrl = data.data.logo.url;
++                         if (Object.keys(updates).length > 0) onUpdate(updates);
++                     }
++                 }).catch(e => console.warn('Meta fetch error', e));
++        }, [item.value, item.label, item.thumbnailUrl, item.description, onUpdate]);
++
+         return (
+             <motion.div
+-                initial={{ opacity: 0, scale: 0.95 }}
++                initial={{ opacity: 0, scale: item.isNew ? 1 : 0.95 }}
+                 animate={{ opacity: 1, scale: 1 }}
+                 transition={{ duration: 0.15 }}
+-                className={`group ${isCanvasView ? 'w-[280px]' : isGridView ? 'h-full' : 'mb-3'} bg-[#18181b] border border-white/10 hover:border-white/30 rounded-md overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.4)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.6)] transition-all  flex flex-col relative`}
++                className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} transition-all rounded-lg flex flex-col relative cursor-grab active:cursor-grabbing ${isSelected ? 'ring-2 ring-blue-500/80 ring-offset-2' : 'border'}`}
++                style={{ backgroundColor: 'var(--color-card-bg)', borderColor: 'var(--color-card-border)', boxShadow: 'var(--shadow-card)', '--tw-ring-offset-color': 'var(--color-ring-offset)', ...(isCanvasView ? { width: item.width || 280 } :) } as any}
++                onClick={(e) => setIsEditingContent(true)}
+             >
+-                <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+-                    
+-                    <button onClick={onDelete} className="p-1.5 text-red-400 bg-[#27272a] hover:bg-[#3f3f46] border border-white/10 rounded-sm transition-colors" title="删除"><Trash2 size={13} /></button>
+-                </div>
+-
+-                <div className="relative bg-[#27272a] flex items-center justify-center min-h-[120px] border-b border-white/5">
+-                    {item.value && item.value.startsWith('http') ? (
+-                        <div className="w-full h-full absolute inset-0 flex items-center justify-center group-hover:bg-[#3f3f46]/50 transition-colors">
+-                            <ExternalLink size={28} className="text-gray-500" />
++                {/* 预览大图 - Milanote风格：图片在padding内部，带小圆角 */}
++                <div className="px-3 pt-3">
++                    {extractedThumbnailUrl ? (
++                        <div className="relative w-full aspect-[1.6/1] bg-[#f0f0f0] rounded overflow-hidden">
++                            <img src={extractedThumbnailUrl} alt="" className="w-full h-full object-cover pointer-events-none" referrerPolicy="no-referrer" draggable={false} />
++                            {isYoutube && (
++                                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
++                                    <div className="w-14 h-10 bg-black/70 rounded-lg flex items-center justify-center group-hover:bg-[#ff0000] transition-colors duration-300">
++                                        <div className="w-0 h-0 border-y-[6px] border-y-transparent border-l-[12px] border-l-white ml-1"></div>
++                                    </div>
++                                </div>
++                            )}
+                         </div>
+                     ) : (
+-                        <div className="flex flex-col items-center gap-2 text-gray-600">
+-                            <Link2 size={24} className="opacity-40" />
+-                            <span className="text-xs">无链接</span>
++                        <div className="relative w-full aspect-[1.6/1] rounded flex items-center justify-center" style={{ backgroundColor: 'color-mix(in srgb, var(--color-surface) 50%, transparent)' }}>
++                            {item.value ? (
++                                <Globe size={28} className="text-th-muted opacity-50" />
++                            ) : (
++                                <div className="flex flex-col items-center gap-1.5 text-th-muted opacity-80">
++                                    <Link2 size={22} className="opacity-50" />
++                                    <span className="text-[11px]">点击选中, 再次点击添加链接</span>
++                                </div>
++                            )}
+                         </div>
+                     )}
+                 </div>
+-                <div className="p-3 bg-transparent flex flex-col justify-center min-h-[60px]">
+-                    <div className="text-[13px] font-semibold text-gray-200 truncate mb-1 select-none" title={item.label}>{item.label || urlHost}</div>
+-                    <div className="flex items-center gap-1.5 opacity-70 hover:opacity-100 transition-opacity">
+-                        <a href={item.value} target="_blank" rel="noreferrer" onPointerDown={e => e.stopPropagation()} className="text-[11px] font-mono text-blue-400 truncate hover:underline" title={item.value}>
+-                            {item.value || '点击设置链接'}
+-                        </a>
+-                    </div>
++
++                {/* 文字信息区 - Milanote排版: favicon+URL → 橘红标题 → 灰色描述 */}
++                <div className="px-3 pb-3 pt-2.5 flex flex-col flex-1" onPointerDownCapture={e => { if (isEditingLabel || isEditingContent) e.stopPropagation(); }}>
++                    {(isEditingLabel || isEditingContent) ? (
++                        <div className="flex flex-col gap-3 z-20 absolute inset-0 p-4 h-full justify-center rounded-lg shadow-2xl" style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-card-border)' }}>
++                            <div className="text-[11px] font-bold text-th-muted uppercase tracking-widest pl-1">标题</div>
++                            <input
++                                autoFocus={isEditingLabel}
++                                value={inlineLabel}
++                                onChange={e => setInlineLabel(e.target.value)}
++                                className="text-[13px] font-medium px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500/30"
++                                style={{ backgroundColor: 'var(--color-input-bg)', borderColor: 'var(--color-card-border)', color: 'var(--color-text)' }}
++                                placeholder="网页标题 (可选)"
++                            />
++                            <div className="text-[11px] font-bold text-th-muted uppercase tracking-widest pl-1 mt-1">网址</div>
++                            <textarea
++                                autoFocus={isEditingContent}
++                                value={inlineValue}
++                                onChange={e => setInlineValue(e.target.value)}
++                                className="text-[12px] font-mono leading-relaxed focus:outline-none w-full border rounded focus:ring-2 focus:ring-blue-500/30 px-3 py-2 resize-none h-16"
++                                style={{ backgroundColor: 'var(--color-input-bg)', borderColor: 'var(--color-card-border)', color: 'var(--color-text)' }}
++                                placeholder="输入/粘贴链接 URL"
++                                onKeyDown={e => {
++                                    if(e.key === 'Enter' && !e.shiftKey) {
++                                        e.preventDefault();
++                                        onUpdate({ label: inlineLabel, value: inlineValue });
++                                        setIsEditingLabel(false);
++                                        setIsEditingContent(false);
++                                    }
++                                    if(e.key === 'Escape') {
++                                        setInlineLabel(item.label || '');
++                                        setInlineValue(item.value);
++                                        setIsEditingLabel(false);
++                                        setIsEditingContent(false);
++                                    }
++                                }}
++                            />
++                            <button onClick={() => {
++                                onUpdate({ label: inlineLabel, value: inlineValue });
++                                setIsEditingLabel(false);
++                                setIsEditingContent(false);
++                            }} className="w-full bg-blue-600 hover:bg-blue-500 text-white text-[13px] font-medium py-2 rounded mt-1 transition-colors">确定</button>
++                        </div>
++                    ) : (
++                        item.value ? (
++                            <div className="flex flex-col">
++                                {/* 1. Favicon + URL (灰色小字) */}
++                                <div className="flex items-center gap-1.5 mb-1.5">
++                                    <img src={`https://www.google.com/s2/favicons?domain=${urlHost}&sz=32`} alt="" className="w-3.5 h-3.5 rounded-sm pointer-events-none flex-shrink-0" onError={(e) => e.currentTarget.style.display = 'none'} />
++                                    <span className="text-[11px] text-th-muted truncate font-sans" title={item.value}>
++                                        {urlHost}
++                                    </span>
++                                </div>
++                                {/* 2. 橘红色标题(带下划线) - Milanote标志性风格 */}
++                                <div className="text-[14px] font-semibold text-[#e05a33] leading-snug line-clamp-2 underline decoration-[#e05a33]/30 underline-offset-[3px] decoration-[1px] hover:decoration-[#e05a33] transition-colors mb-1"
++                                     onClick={(e) => { e.stopPropagation(); window.open(item.value, '_blank'); }}>
++                                    {item.label || urlHost}
++                                </div>
++                                {/* 3. 灰色描述 */}
++                                {item.description && (
++                                    <div className="text-[12px] text-th-secondary line-clamp-3 leading-[1.5]" title={item.description}>
++                                        {item.description}
++                                    </div>
++                                )}
++                            </div>
++                        ) : null
++                    )}
+                 </div>
+             </motion.div>
+         );
+@@ -430,185 +915,119 @@ export const ItemCard: React.FC<{
+     // ========== TEXT CARD ==========
+     return (
+         <motion.div
+-            initial={{ opacity: 0, scale: 0.95 }}
++            initial={{ opacity: 0, scale: item.isNew ? 1 : 0.95 }}
+             animate={{ opacity: 1, scale: 1 }}
+             transition={{ duration: 0.15 }}
+-            className={`group ${isCanvasView ? 'w-[280px]' : isGridView ? 'h-full' : 'mb-3'} bg-[#18181b] border border-white/10 hover:border-white/30 rounded-md overflow-hidden shadow-[0_4px_12px_rgba(0,0,0,0.4)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.6)] transition-all flex flex-col`}
++            className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} border rounded-lg overflow-hidden transition-shadow flex flex-col`}
++            style={{ backgroundColor: 'var(--color-card-bg)', borderColor: 'var(--color-card-border)', boxShadow: 'var(--shadow-card)', ...(isCanvasView ? { width: item.width || 280, height: item.height ? item.height : undefined } :) }}
+         >
+-            <div className="flex items-center justify-between px-3 py-2 bg-[#27272a] border-b border-white/5  select-none">
+-                <div className="flex items-center gap-2 overflow-hidden">
+-                    <Type size={13} className="text-gray-400" />
+-                    {item.label ? (
+-                        <span className="text-[12px] font-semibold text-gray-200 truncate select-none uppercase tracking-wider">{item.label}</span>
++            <div className="flex items-center justify-between px-3 py-2 border-b select-none" style={{ backgroundColor: 'var(--color-card-header)', borderColor: 'var(--color-card-border)' }} onPointerDownCapture={e => { if (isEditingLabel) e.stopPropagation(); }}>
++                <div className="flex items-center gap-2 overflow-hidden w-full">
++                    <Type size={13} className="flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
++                    {isEditingLabel ? (
++                        <input
++                            autoFocus
++                            value={inlineLabel}
++                            onChange={e => setInlineLabel(e.target.value)}
++                            onBlur={handleLabelSave}
++                            onKeyDown={handleLabelKeyDown}
++                            className="text-[12px] font-semibold truncate focus:outline-none flex-1 min-w-0 border-b"
++                            style={{ backgroundColor: 'var(--color-input-bg)', borderColor: 'var(--color-primary)', color: 'var(--color-text)' }}
++                        />
+                     ) : (
+-                        <span className="text-[12px] italic text-gray-500 select-none">文本</span>
++                        <div onClick={(e) => setIsEditingLabel(true)} className="text-[12px] font-semibold truncate cursor-text transition-colors flex-1 min-w-0" style={{ color: 'var(--color-card-text)' }} title={item.label}>
++                            {item.label || <span className="italic" style={{ color: 'var(--color-text-muted)' }}>点击设置标题</span>}
++                        </div>
+                     )}
+                 </div>
+-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+-                    <button onClick={handleCopy} className={`p-1 rounded-sm transition-colors ${copied ? 'text-green-400' : 'text-gray-400 hover:text-white hover:bg-[#3f3f46]'}`} title="复制">
++                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ml-2">
++                    <button onClick={handleCopy} className={`p-1 rounded-sm transition-colors ${copied ? 'text-green-500' : 'text-th-secondary hover:text-th hover:bg-th-surface2'}`} title="复制">
+                         {copied ? <Check size={13} /> : <Copy size={13} />}
+                     </button>
+-                    
+-                    <button onClick={onDelete} className="p-1 text-gray-400 hover:text-red-400 rounded-sm hover:bg-[#3f3f46]" title="删除"><Trash2 size={13} /></button>
+                 </div>
+             </div>
+-            <div className="relative flex-1 p-3 bg-transparent min-h-[100px]" onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}>
+-                {isEditingContent ? (
+-                    <TextareaAutosize
+-                        autoFocus
+-                        value={inlineValue}
+-                        onChange={e => setInlineValue(e.target.value)}
+-                        onBlur={handleInlineSave}
+-                        onKeyDown={handleInlineKeyDown}
+-                        className="w-full bg-transparent text-[13px] leading-relaxed text-gray-300 focus:outline-none resize-none"
+-                        onPointerDownCapture={e => e.stopPropagation()}
+-                    />
+-                ) : (
+-                    <div onDoubleClick={() => setIsEditingContent(true)}
+-                        className={`text-[13px] leading-relaxed text-gray-300 break-words cursor-text ${isGridView ? 'overflow-y-auto max-h-48' : ''}`}
+-                    >
+-                        {item.value || <span className="text-gray-600 italic">点击输入文本...</span>}
+-                    </div>
+-                )}
++            <div 
++                className={`relative p-3 bg-transparent flex flex-col ${isCanvasView ? 'flex-1 overflow-hidden min-h-0' : 'flex-1'}`} 
++                onClick={() => { if (textareaRef.current) textareaRef.current.focus(); }}
++                onPointerDownCapture={e => e.stopPropagation()}
++               
++            >
++                <textarea
++                    ref={textareaRef}
++                    value={inlineValue}
++                    onChange={e => { setInlineValue(e.target.value); syncTextareaLayout(e.target); }}
++                    onBlur={handleContentBlur}
++                    onKeyDown={handleTextKeyDown}
++                    placeholder="点击输入文本..."
++                    className={`w-full flex-1 ${isCanvasView ? 'min-h-0' : 'min-h-[60px]'} bg-transparent text-[13px] leading-relaxed focus:outline-none resize-none placeholder:italic ${
++                        !isCanvasView && isGridView ? 'max-h-48 overflow-y-auto' : ''
++                    }`}
++                    style={{ color: 'var(--color-card-text-secondary)', overscrollBehavior: isCanvasView && item.height ? 'contain' : undefined }}
++                    rows={2}
++                />
+             </div>
+         </motion.div>
+     );
+ };
+ 
+-export const DraggableItem = ({ item, isSelected, onSelect, onUpdate, onAddChild, onAddSibling, group, selectedIds, onUpdateMultiple, handleCopy, onDeleteItem, allItems, onSetGuides, canvasScale = 1, onDragStart, snapMode = false }: any) => {
++export const DraggableItem = ({ item, isSelected, onSelect, onUpdate, onAddChild, onAddSibling, group, selectedIds, onUpdateMultiple, handleCopy, onDeleteItem, canvasScale = 1, onDragStart, allItems }: any) => {
+     const x = useMotionValue(item.x || 0);
+     const y = useMotionValue(item.y || 0);
+     const isDraggingRef = useRef(false);
+     const dragStartRef = useRef<{ mx: number; my: number; ix: number; iy: number } | null>(null);
+     const [isDragging, setIsDragging] = useState(false);
+-    const [snapGlow, setSnapGlow] = useState<'left'|'right'|'top'|'bottom'|null>(null);
++    const [isResizing, setIsResizing] = useState(false);
+     const containerRef = useRef<HTMLDivElement>(null);
+-    const SNAP_GAP = 10;
+-    const SNAP_DETECT = 30;
++    const baseXRef = useRef(item.x || 0);
++    const baseYRef = useRef(item.y || 0);
+ 
+     useEffect(() => {
+         if (!isDraggingRef.current) {
++            baseXRef.current = item.x || 0;
++            baseYRef.current = item.y || 0;
+             x.set(item.x || 0);
+             y.set(item.y || 0);
+         }
+     }, [item.x, item.y, x, y]);
+ 
+-    // Get real DOM dimensions of this card
+-    const getMySize = () => {
+-        if (containerRef.current) {
+-            return { w: containerRef.current.offsetWidth, h: containerRef.current.offsetHeight };
+-        }
+-        // fallback estimates per type
+-        const w = item.type === 'mindmap' ? 200 : item.type === 'code' ? 320 : 280;
+-        const h = item.type === 'mindmap' ? 50 : 130;
+-        return { w, h };
+-    };
+-
+-    // Get size for another card (we don't have its ref, use type-based estimates)
+-    const getOtherSize = (other: any) => {
+-        switch (other.type) {
+-            case 'mindmap':   return { w: 200, h: 50 };
+-            case 'code':      return { w: 320, h: 120 };
+-            case 'note':      return { w: 260, h: 180 };
+-            case 'image':     return { w: 280, h: 200 };
+-            case 'password':  return { w: 280, h: 140 };
+-            case 'link':      return { w: 280, h: 100 };
+-            default:          return { w: 280, h: 110 }; // text
+-        }
+-    };
+-
+-    // Compute snap target from current position
+-    const computeSnap = (cx: number, cy: number) => {
+-        if (!allItems || !snapMode) return { snapX: cx, snapY: cy, glow: null as string | null, guides: [] as any[] };
+-        if (isSelected && selectedIds && selectedIds.size > 1) return { snapX: cx, snapY: cy, glow: null, guides: [] };
+-
+-        const { w: myW, h: myH } = getMySize();
+-        let snapX = cx, snapY = cy;
+-        let bestDistH = Infinity, bestDistV = Infinity;
+-        let glow: string | null = null;
+-        const guides: {type:'h'|'v'; pos:number}[] = [];
+-        const myR = cx + myW, myB = cy + myH;
+-
+-        for (const other of allItems) {
+-            if (other.id === item.id) continue;
+-            const { w: ow, h: oh } = getOtherSize(other);
+-            const oL = other.x || 0, oR = oL + ow, oT = other.y || 0, oB = oT + oh;
+-
+-            // Vertical overlap => side-by-side candidates
+-            const vOverlap = Math.min(cy + myH, oB) - Math.max(cy, oT);
+-            if (vOverlap > 5) {
+-                const d1 = Math.abs(myR - oL);
+-                if (d1 < SNAP_DETECT && d1 < bestDistH) {
+-                    bestDistH = d1;
+-                    snapX = oL - SNAP_GAP - myW;
+-                    glow = 'right';
+-                    guides.push({ type: 'v', pos: oL - SNAP_GAP / 2 });
+-                }
+-                const d2 = Math.abs(cx - oR);
+-                if (d2 < SNAP_DETECT && d2 < bestDistH) {
+-                    bestDistH = d2;
+-                    snapX = oR + SNAP_GAP;
+-                    glow = 'left';
+-                    guides.push({ type: 'v', pos: oR + SNAP_GAP / 2 });
+-                }
+-                // Left-edge alignment
+-                if (Math.abs(cx - oL) < 8) { snapX = oL; guides.push({ type: 'v', pos: oL }); }
+-            }
++    useEffect(() => {
++        const handleX = (latest: number) => {
++            window.dispatchEvent(new CustomEvent('node-moved', { detail: { id: item.id, x: latest, y: y.get() } }));
++        };
++        const handleY = (latest: number) => {
++            window.dispatchEvent(new CustomEvent('node-moved', { detail: { id: item.id, x: x.get(), y: latest } }));
++        };
++        const unsubscribeX = x.on('change', handleX);
++        const unsubscribeY = y.on('change', handleY);
++        return () => {
++            unsubscribeX();
++            unsubscribeY();
++        };
++    }, [item.id, x, y]);
++
++    // Visually drag other selected items without triggering React updates per frame
++    useEffect(() => {
++        const handleGroupDrag = (e: Event) => {
++            const customEvent = e as CustomEvent<{ sourceId: string; dx: number; dy: number }>;
++            if (!isSelected || customEvent.detail.sourceId === item.id) return;
++            
++            x.set(baseXRef.current + customEvent.detail.dx);
++            y.set(baseYRef.current + customEvent.detail.dy);
++        };
++
++        window.addEventListener('cards-drag', handleGroupDrag);
++        return () => window.removeEventListener('cards-drag', handleGroupDrag);
++    }, [isSelected, item.id, x, y]);
++
+ 
+-            // Horizontal overlap => stacked candidates
+-            const hOverlap = Math.min(cx + myW, oR) - Math.max(cx, oL);
+-            if (hOverlap > 5) {
+-                const d3 = Math.abs(myB - oT);
+-                if (d3 < SNAP_DETECT && d3 < bestDistV) {
+-                    bestDistV = d3;
+-                    snapY = oT - SNAP_GAP - myH;
+-                    glow = 'bottom';
+-                    guides.push({ type: 'h', pos: oT - SNAP_GAP / 2 });
+-                }
+-                const d4 = Math.abs(cy - oB);
+-                if (d4 < SNAP_DETECT && d4 < bestDistV) {
+-                    bestDistV = d4;
+-                    snapY = oB + SNAP_GAP;
+-                    glow = 'top';
+-                    guides.push({ type: 'h', pos: oB + SNAP_GAP / 2 });
+-                }
+-                // Top-edge alignment
+-                if (Math.abs(cy - oT) < 8) { snapY = oT; guides.push({ type: 'h', pos: oT }); }
+-            }
+-        }
+-        return { snapX, snapY, glow, guides };
+-    };
+-
+-    // Prevent overlap: push card out of all other cards
+-    const preventOverlap = (cx: number, cy: number): { x: number; y: number } => {
+-        if (!allItems || !snapMode) return { x: cx, y: cy };
+-        const { w: myW, h: myH } = getMySize();
+-        let px = cx, py = cy;
+-        for (const other of allItems) {
+-            if (other.id === item.id) continue;
+-            const { w: ow, h: oh } = getOtherSize(other);
+-            const oL = other.x || 0, oT = other.y || 0;
+-            const oR = oL + ow, oB = oT + oh;
+-            const overlapX = Math.min(px + myW, oR) - Math.max(px, oL);
+-            const overlapY = Math.min(py + myH, oB) - Math.max(py, oT);
+-            if (overlapX > 0 && overlapY > 0) {
+-                const pushLeft  = (px + myW) - oL + SNAP_GAP;
+-                const pushRight = oR - px + SNAP_GAP;
+-                const pushUp    = (py + myH) - oT + SNAP_GAP;
+-                const pushDown  = oB - py + SNAP_GAP;
+-                const minPush   = Math.min(pushLeft, pushRight, pushUp, pushDown);
+-                if      (minPush === pushLeft)  px -= pushLeft;
+-                else if (minPush === pushRight) px += pushRight;
+-                else if (minPush === pushUp)    py -= pushUp;
+-                else                            py += pushDown;
+-            }
+-        }
+-        return { x: px, y: py };
+-    };
+ 
+     const handlePointerDown = useCallback((e: React.PointerEvent) => {
++        // 只允许左键拖拽，屏蔽中键和右键
++        if (e.button !== 0) return;
+         const target = e.target as HTMLElement;
+         if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
++        // Don't start drag if resizing
++        if (target.closest('[data-resize-handle]')) return;
+ 
+         if (!isSelected) onSelect(item.id, e.shiftKey);
+         e.stopPropagation();
+@@ -619,8 +1038,6 @@ export const DraggableItem = ({ item, isSelected, onSelect, onUpdate, onAddChild
+         if (onDragStart) onDragStart();
+         document.body.style.userSelect = 'none';
+ 
+-        const { w: myW } = getMySize();
+-
+         const onMove = (ev: PointerEvent) => {
+             if (!dragStartRef.current) return;
+             const { mx, my, ix, iy } = dragStartRef.current;
+@@ -634,26 +1051,22 @@ export const DraggableItem = ({ item, isSelected, onSelect, onUpdate, onAddChild
+                 } else return;
+             }
+ 
+-            let newX = Math.max(0, Math.min(CANVAS_SIZE - myW, ix + dx));
++            let newX = Math.max(0, Math.min(CANVAS_SIZE - 200, ix + dx));
+             let newY = Math.max(0, Math.min(CANVAS_SIZE - 200, iy + dy));
+ 
+-            if (snapMode) {
+-                const { glow, guides } = computeSnap(newX, newY);
+-                setSnapGlow(glow as any);
+-                if (onSetGuides) onSetGuides(guides);
+-            } else {
+-                setSnapGlow(null);
+-                if (onSetGuides) onSetGuides([]);
+-            }
+-
+             x.set(newX);
+             y.set(newY);
+ 
+             if (isDraggingRef.current) {
+-                if (isSelected && selectedIds && selectedIds.size > 1 && onUpdateMultiple) {
+-                    onUpdateMultiple(newX - dragStartRef.current.ix, newY - dragStartRef.current.iy);
+-                } else if (onUpdate) {
+-                    onUpdate({ x: newX, y: newY });
++                if (isSelected && selectedIds && selectedIds.size > 1) {
++                    const event = new CustomEvent('cards-drag', {
++                        detail: { 
++                            sourceId: item.id, 
++                            dx: newX - dragStartRef.current.ix, 
++                            dy: newY - dragStartRef.current.iy 
++                        }
++                    });
++                    window.dispatchEvent(event);
+                 }
+             }
+         };
+@@ -663,70 +1076,150 @@ export const DraggableItem = ({ item, isSelected, onSelect, onUpdate, onAddChild
+             window.removeEventListener('pointerup', onUp);
+ 
+             if (isDraggingRef.current && dragStartRef.current) {
+-                let finalX = x.get();
+-                let finalY = y.get();
+-
+-                if (snapMode && !(isSelected && selectedIds && selectedIds.size > 1)) {
+-                    const { snapX, snapY } = computeSnap(finalX, finalY);
+-                    finalX = snapX;
+-                    finalY = snapY;
+-                    const pushed = preventOverlap(finalX, finalY);
+-                    finalX = pushed.x;
+-                    finalY = pushed.y;
+-                    x.set(finalX);
+-                    y.set(finalY);
+-                }
++                const finalX = x.get();
++                const finalY = y.get();
+ 
+                 if (isSelected && selectedIds && selectedIds.size > 1 && onUpdateMultiple) {
+                     onUpdateMultiple(finalX - dragStartRef.current.ix, finalY - dragStartRef.current.iy);
+                 } else if (onUpdate) {
+-                    onUpdate({ x: finalX, y: finalY });
++                    onUpdate({ x: finalX, y: finalY }
++
++                // 拦截拖拽后的点击事件 (Intercept click after drag)
++                const blocker = (e) => {
++                    e.stopPropagation();
++                    e.preventDefault();
++                    window.removeEventListener('click', blocker, true);
++                };
++                window.addEventListener('click', blocker, true);
++                setTimeout(() => window.removeEventListener(\'click\', blocker, true), 100);
+                 }
+             }
+ 
+             isDraggingRef.current = false;
+             dragStartRef.current = null;
+             setIsDragging(false);
+-            setSnapGlow(null);
+-            if (onSetGuides) onSetGuides([]);
+             document.body.style.userSelect = '';
+         };
+ 
+         window.addEventListener('pointermove', onMove);
+         window.addEventListener('pointerup', onUp);
+-    }, [item, isSelected, onSelect, x, y, canvasScale, allItems, selectedIds, onUpdate, onUpdateMultiple, onSetGuides, snapMode]);
+-
+-    const glowStyle: React.CSSProperties = {};
+-    if (snapGlow && isDragging) {
+-        const c = 'rgba(59, 130, 246, 0.65)';
+-        if (snapGlow === 'right')  glowStyle.boxShadow = `0 0 16px 4px ${c}, inset -5px 0 12px -5px ${c}`;
+-        if (snapGlow === 'left')   glowStyle.boxShadow = `0 0 16px 4px ${c}, inset 5px 0 12px -5px ${c}`;
+-        if (snapGlow === 'bottom') glowStyle.boxShadow = `0 0 16px 4px ${c}, inset 0 -5px 12px -5px ${c}`;
+-        if (snapGlow === 'top')    glowStyle.boxShadow = `0 0 16px 4px ${c}, inset 0 5px 12px -5px ${c}`;
+-    }
++    }, [item, isSelected, onSelect, x, y, canvasScale, selectedIds, onUpdate, onUpdateMultiple]);
++
++    // Resize handle
++    const getResizeHandler = useCallback((direction: 'left' | 'right') => (e: React.PointerEvent) => {
++        e.stopPropagation();
++        e.nativeEvent.stopPropagation();
++        e.preventDefault();
++        setIsResizing(true);
++        const startX = e.clientX;
++        const startY = e.clientY;
++        const startW = item.width || (containerRef.current?.offsetWidth || 280);
++        const startH = item.height || (containerRef.current?.offsetHeight || 200);
++        const startItemX = x.get();
++        document.body.style.userSelect = 'none';
++        document.body.style.cursor = direction === 'right' ? 'nwse-resize' : 'nesw-resize';
++
++        const onMove = (ev: PointerEvent) => {
++            const dh = (ev.clientY - startY) / canvasScale;
++            let newW = startW;
++            let newX = startItemX;
++            
++            if (direction === 'right') {
++                const dw = (ev.clientX - startX) / canvasScale;
++                newW = Math.max(180, startW + dw);
++            } else {
++                const dw = (startX - ev.clientX) / canvasScale;
++                newW = Math.max(180, startW + dw);
++                newX = startItemX - (newW - startW);
++            }
++            
++            const newH = Math.max(100, startH + dh);
++            if (containerRef.current) {
++                const inner = containerRef.current.firstElementChild as HTMLElement;
++                if (inner) {
++                    inner.style.width = newW + 'px';
++                    inner.style.height = newH + 'px';
++                }
++            }
++            if (direction === 'left') {
++                x.set(newX);
++            }
++        };
++        const onUp = (ev: PointerEvent) => {
++            window.removeEventListener('pointermove', onMove);
++            window.removeEventListener('pointerup', onUp);
++            const dh = (ev.clientY - startY) / canvasScale;
++            let newW = startW;
++            let newX = startItemX;
++            
++            if (direction === 'right') {
++                const dw = (ev.clientX - startX) / canvasScale;
++                newW = Math.max(180, startW + dw);
++            } else {
++                const dw = (startX - ev.clientX) / canvasScale;
++                newW = Math.max(180, startW + dw);
++                newX = startItemX - (newW - startW);
++            }
++            
++            const newH = Math.max(100, startH + dh);
++            if (direction === 'left') {
++                onUpdate({ width: Math.round(newW), height: Math.round(newH), x: Math.round(newX) });
++            } else {
++                onUpdate({ width: Math.round(newW), height: Math.round(newH) });
++            }
++            setIsResizing(false);
++            document.body.style.userSelect = '';
++            document.body.style.cursor = '';
++        };
++        window.addEventListener('pointermove', onMove);
++        window.addEventListener('pointerup', onUp);
++    }, [item.width, item.height, canvasScale, onUpdate, x]);
++
++    const showResizeHandle = item.type !== 'mindmap';
+ 
+     return (
+         <motion.div
+             ref={containerRef}
+-            style={{ x, y, position: 'absolute', touchAction: 'none', ...glowStyle, borderRadius: snapGlow && isDragging ? '14px' : undefined, transition: snapGlow ? 'box-shadow 0.12s ease' : 'none' }}
+-            animate={isDragging ? { scale: 1.02 } : { scale: 1 }}
+-            transition={{ scale: { type: 'spring', stiffness: 400, damping: 25 } }}
++            data-item-id={item.id}
++            style={{ x, y, position: 'absolute', touchAction: 'none', ...(isSelected ? { '--tw-ring-offset-color': 'var(--color-ring-offset)' } :) } as any}
++
+             onPointerDown={handlePointerDown}
+-            onMouseDown={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}
++            onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); return; } e.stopPropagation(); e.nativeEvent.stopPropagation(); }}
+             onTouchStart={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}
+-            className={` ${isDragging ? 'z-30' : 'z-10'} hover:z-20 nodrag ${isSelected ? 'ring-2 ring-primary ring-offset-1 ring-offset-background rounded-xl' : ''}`}
++            className={`group/drag ${isDragging ? 'z-30 cursor-grabbing' : 'z-10 cursor-grab active:cursor-grabbing'} hover:z-20 nodrag ${isSelected ? `ring-2 ring-blue-500/80 ring-offset-2 rounded-lg` : ''}`}
+         >
+             <ItemCard 
+                 item={item} 
+                 onCopy={handleCopy} 
+                 onDelete={() => onDeleteItem(item.id)}
+                 onUpdate={(updates) => onUpdate(updates)}
+-                isGridView={true}
++                isGridView={false}
+                 isCanvasView={true}
+                 onAddChild={onAddChild}
+                 onAddSibling={onAddSibling}
++                allItems={allItems}
++                isSelected={isSelected}
+             />
++            {showResizeHandle && (
++                <>
++                    <div
++                        data-resize-handle
++                        onPointerDown={getResizeHandler('left')}
++                        className="absolute bottom-0 left-0 w-5 h-5 cursor-nesw-resize flex items-center justify-center opacity-0 group-hover/drag:opacity-60 hover:!opacity-100 transition-opacity z-50 rounded-bl-lg"
++                        title="拖拽调整大小"
++                    >
++                        <GripHorizontal size={12} className="text-gray-400 rotate-[45deg]" />
++                    </div>
++                    <div
++                        data-resize-handle
++                        onPointerDown={getResizeHandler('right')}
++                        className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize flex items-center justify-center opacity-0 group-hover/drag:opacity-60 hover:!opacity-100 transition-opacity z-50 rounded-br-lg"
++                        title="拖拽调整大小"
++                    >
++                        <GripHorizontal size={12} className="text-gray-400 rotate-[-45deg]" />
++                    </div>
++                </>
++            )}
+         </motion.div>
+     );
+ };
+-
