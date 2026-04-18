@@ -8,6 +8,7 @@ import { motion, useMotionValue } from 'motion/react';
 import { Highlight, themes } from 'prism-react-renderer';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { playThock } from '../utils/audio';
 
 const CANVAS_SIZE = 6400;
 
@@ -234,12 +235,12 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                 initial={{ opacity: 0, scale: item.isNew ? 1 : 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-                className="relative group/mm w-[160px]"
+                className="relative group/mm w-[154px] m-[3px]"
             >
                 <div 
                     data-mindmap-surface="true"
                     className="transition-colors"
-                    style={{ backgroundColor: CARD_STYLES.bg, borderColor: CARD_STYLES.border, color: CARD_STYLES.text, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', borderRadius: CARD_STYLES.borderRadius }}
+                    style={{ backgroundColor: CARD_STYLES.bg, borderColor: isSelected ? 'var(--color-card-highlight)' : CARD_STYLES.border, color: CARD_STYLES.text, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', borderRadius: CARD_STYLES.borderRadius }}
                 >
                     <div className="px-3 py-2 text-[14px] w-full min-h-[40px] flex items-center justify-center text-center">
                         {isEditingContent ? (
@@ -294,7 +295,7 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                 className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} overflow-hidden transition hover:-translate-y-1 relative ${!hasImage ? '' : 'bg-transparent'}`}
-                style={{ borderRadius: CARD_STYLES.borderRadius, ...(!hasImage ? { backgroundColor: CARD_STYLES.bg, borderColor: CARD_STYLES.border, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid' } : {}), ...(isCanvasView ? { width: item.width || 280 } : {}) }}
+                style={{ borderRadius: CARD_STYLES.borderRadius, ...(!hasImage ? { backgroundColor: CARD_STYLES.bg, borderColor: isSelected ? 'var(--color-card-highlight)' : CARD_STYLES.border, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid' } : {}), ...(isCanvasView ? { width: `calc(${item.width || 280}px - 6px)`, height: item.height ? `calc(${item.height}px - 6px)` : undefined, margin: '3px' } : {}) }}
             >
                 <div className={`relative flex items-center justify-center bg-transparent ${isEditingContent ? 'min-h-[240px]' : 'min-h-[120px]'}`} onPointerDownCapture={e => { if (isEditingContent) e.stopPropagation(); }}>
                     {isEditingContent ? (
@@ -387,7 +388,7 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.15 }}
                 className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} overflow-hidden transition-shadow flex flex-col`}
-                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: CARD_STYLES.border, ...(isCanvasView ? { width: item.width || 320, height: item.height ? item.height : undefined } : {}) }}
+                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: isSelected ? 'var(--color-card-highlight)' : CARD_STYLES.border, ...(isCanvasView ? { width: `calc(${item.width || 320}px - 6px)`, height: item.height ? `calc(${item.height}px - 6px)` : undefined, margin: '3px' } : {}) }}
             >
                 {/* 标题控制区 */}
                 <div className="flex items-center justify-between px-3 py-2 border-b select-none" style={{ backgroundColor: accentColor, borderColor: 'transparent' }} onPointerDownCapture={e => { if (isEditingLabel) e.stopPropagation(); }}>
@@ -535,7 +536,7 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.15 }}
                 className={`group ${isCanvasView ? 'min-w-[300px]' : isGridView ? 'h-full' : 'mb-3'} overflow-hidden transition-shadow relative flex flex-col`}
-                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: CARD_STYLES.border, ...(isCanvasView ? { width: item.width || 400, height: item.height ? item.height : undefined } : {}) }}
+                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: isSelected ? 'var(--color-card-highlight)' : CARD_STYLES.border, ...(isCanvasView ? { width: `calc(${item.width || 400}px - 6px)`, height: item.height ? `calc(${item.height}px - 6px)` : undefined, margin: '3px' } : {}) }}
             >
             <div className="flex items-center justify-between px-3 py-1.5 border-b select-none" style={{ backgroundColor: accentColor, borderColor: 'transparent' }} onPointerDownCapture={e => { if (isEditingLabel) e.stopPropagation(); }}>
                 {isEditingLabel ? (
@@ -637,7 +638,7 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.15 }}
                 className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} overflow-hidden transition p-3 flex flex-col relative`}
-                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: CARD_STYLES.border, ...(isCanvasView ? { width: item.width || 300 } : {}) }}
+                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: isSelected ? 'var(--color-card-highlight)' : CARD_STYLES.border, ...(isCanvasView ? { width: `calc(${item.width || 300}px - 6px)`, height: item.height ? `calc(${item.height}px - 6px)` : undefined, margin: '3px' } : {}) }}
             >
                 {/* Header (Title) */}
                 <div className="flex items-center justify-between mb-3 select-none" onPointerDownCapture={e => { if (isEditingDescription) e.stopPropagation(); }}>
@@ -826,8 +827,8 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                 initial={{ opacity: 0, scale: item.isNew ? 1 : 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.15 }}
-                className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} transition-all flex flex-col relative ${isSelected ? 'ring-2' : ''}`}
-                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: CARD_STYLES.border, ...(isSelected ? { '--tw-ring-color': 'var(--color-card-highlight)' } : {}), ...(isCanvasView ? { width: item.width || 280 } : {}) } as any}
+                className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} transition-all flex flex-col relative`}
+                style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: isSelected ? 'var(--color-card-highlight)' : CARD_STYLES.border, ...(isCanvasView ? { width: `calc(${item.width || 280}px - 6px)`, height: item.height ? `calc(${item.height}px - 6px)` : undefined, margin: '3px' } : {}) } as any}
                 onClick={(e) => { if (isSelected) setIsEditingContent(true); }}
             >
                 {/* 预览大图 - Milanote风格：图片在padding内部，带小圆角 */}
@@ -935,7 +936,7 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.15 }}
             className={`group ${isCanvasView ? '' : isGridView ? 'h-full' : 'mb-3'} overflow-hidden transition-shadow flex flex-col`}
-            style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: CARD_STYLES.border, ...(isCanvasView ? { width: item.width || 280, height: item.height ? item.height : undefined } : {}) }}
+            style={{ borderRadius: CARD_STYLES.borderRadius, borderWidth: CARD_STYLES.borderWidth, borderStyle: 'solid', backgroundColor: CARD_STYLES.bg, borderColor: isSelected ? 'var(--color-card-highlight)' : CARD_STYLES.border, ...(isCanvasView ? { width: `calc(${item.width || 280}px - 6px)`, height: item.height ? `calc(${item.height}px - 6px)` : undefined, margin: '3px' } : {}) }}
         >
             <div className="flex items-center justify-between px-3 py-2 border-b select-none" style={{ backgroundColor: accentColor, borderColor: 'transparent' }} onPointerDownCapture={e => { if (isEditingLabel) e.stopPropagation(); }}>
                 <div className="flex items-center gap-2 overflow-hidden w-full">
@@ -1047,6 +1048,7 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
     const dragStartRef = useRef<{ mx: number; my: number; ix: number; iy: number } | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [isResizing, setIsResizing] = useState(false);
+    const [dropRipples, setDropRipples] = useState<{id: number}[]>([]);
     const containerRef = useRef<HTMLDivElement>(null);
     const baseXRef = useRef(item.x || 0);
     const baseYRef = useRef(item.y || 0);
@@ -1116,6 +1118,7 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
         dragStartRef.current = { mx: e.clientX, my: e.clientY, ix: x.get(), iy: y.get() };
         if (onDragStart) onDragStart();
         document.body.style.userSelect = 'none';
+        playThock('down');
 
         const onMove = (ev: PointerEvent) => {
             if (!dragStartRef.current) return;
@@ -1158,6 +1161,10 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
         const onUp = () => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            playThock('up');
+            
+            // 触发波纹反馈
+            setDropRipples(prev => [...prev, { id: Date.now() }]);
 
             if (isDraggingRef.current && dragStartRef.current) {
                 const finalX = x.get();
@@ -1188,80 +1195,125 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
         window.addEventListener('pointerup', onUp);
     }, [item, isSelected, onSelect, x, y, canvasScale, hasMultipleSelection, onUpdate, onUpdateMultiple]);
 
+    type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+    
     // Resize handle
-    const getResizeHandler = useCallback((direction: 'left' | 'right') => (e: React.PointerEvent) => {
+    const getResizeHandler = useCallback((direction: ResizeDirection) => (e: React.PointerEvent) => {
         e.stopPropagation();
         e.nativeEvent.stopPropagation();
         e.preventDefault();
         setIsResizing(true);
-        const startX = e.clientX;
-        const startY = e.clientY;
+        playThock('down');
+        
+        const startMouseX = e.clientX;
+        const startMouseY = e.clientY;
         const startW = item.width || (containerRef.current?.offsetWidth || 280);
         const startH = item.height || (containerRef.current?.offsetHeight || 200);
         const startItemX = x.get();
+        const startItemY = y.get();
+        
         document.body.style.userSelect = 'none';
-        document.body.style.cursor = direction === 'right' ? 'nwse-resize' : 'nesw-resize';
+        document.body.style.cursor = 
+            (direction === 'nw' || direction === 'se') ? 'nwse-resize' :
+            (direction === 'ne' || direction === 'sw') ? 'nesw-resize' :
+            (direction === 'n' || direction === 's') ? 'ns-resize' : 'ew-resize';
 
         const onMove = (ev: PointerEvent) => {
-            const dh = (ev.clientY - startY) / canvasScale;
-            let newW = startW;
-            let newX = startItemX;
+            const dx = (ev.clientX - startMouseX) / canvasScale;
+            const dy = (ev.clientY - startMouseY) / canvasScale;
             
-            if (direction === 'right') {
-                const dw = (ev.clientX - startX) / canvasScale;
-                newW = Math.max(180, startW + dw);
-            } else {
-                const dw = (startX - ev.clientX) / canvasScale;
-                newW = Math.max(180, startW + dw);
-                newX = startItemX - (newW - startW);
+            let targetX = startItemX;
+            let targetY = startItemY;
+            let targetRight = startItemX + startW;
+            let targetBottom = startItemY + startH;
+
+            if (direction.includes('e')) targetRight = startItemX + startW + dx;
+            if (direction.includes('w')) targetX = startItemX + dx;
+            if (direction.includes('s')) targetBottom = startItemY + startH + dy;
+            if (direction.includes('n')) targetY = startItemY + dy;
+
+            if (snapMode) {
+                if (direction.includes('e')) targetRight = Math.round(targetRight / 20) * 20;
+                if (direction.includes('w')) targetX = Math.round(targetX / 20) * 20;
+                if (direction.includes('s')) targetBottom = Math.round(targetBottom / 20) * 20;
+                if (direction.includes('n')) targetY = Math.round(targetY / 20) * 20;
             }
-            
-            const newH = Math.max(100, startH + dh);
+
+            if (targetRight - targetX < 180) {
+                if (direction.includes('e')) targetRight = targetX + 180;
+                if (direction.includes('w')) targetX = targetRight - 180;
+            }
+            if (targetBottom - targetY < 100) {
+                if (direction.includes('s')) targetBottom = targetY + 100;
+                if (direction.includes('n')) targetY = targetBottom - 100;
+            }
+
+            let newW = targetRight - targetX;
+            let newH = targetBottom - targetY;
+
             if (containerRef.current) {
                 const inner = containerRef.current.firstElementChild as HTMLElement;
                 if (inner) {
-                    inner.style.width = newW + 'px';
-                    inner.style.height = newH + 'px';
+                    inner.style.width = (newW - 6) + 'px';
+                    inner.style.height = (newH - 6) + 'px';
                 }
             }
-            if (direction === 'left') {
-                x.set(newX);
-            }
+            if (direction.includes('w')) x.set(targetX);
+            if (direction.includes('n')) y.set(targetY);
         };
+
         const onUp = (ev: PointerEvent) => {
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
-            const dh = (ev.clientY - startY) / canvasScale;
-            let newW = startW;
-            let newX = startItemX;
+            playThock('up');
             
-            if (direction === 'right') {
-                const dw = (ev.clientX - startX) / canvasScale;
-                newW = Math.max(180, startW + dw);
-            } else {
-                const dw = (startX - ev.clientX) / canvasScale;
-                newW = Math.max(180, startW + dw);
-                newX = startItemX - (newW - startW);
-            }
+            const dx = (ev.clientX - startMouseX) / canvasScale;
+            const dy = (ev.clientY - startMouseY) / canvasScale;
             
-            const newH = Math.max(100, startH + dh);
-            if (direction === 'left') {
-                const snapX = snapMode ? Math.round(newX / 20) * 20 : Math.round(newX);
-                const snapW = snapMode ? Math.round(newW / 20) * 20 : Math.round(newW);
-                const snapH = snapMode ? Math.round(newH / 20) * 20 : Math.round(newH);
-                onUpdate({ width: Math.max(100, snapW), height: Math.max(40, snapH), x: snapX });
-            } else {
-                const snapW = snapMode ? Math.round(newW / 20) * 20 : Math.round(newW);
-                const snapH = snapMode ? Math.round(newH / 20) * 20 : Math.round(newH);
-                onUpdate({ width: Math.max(100, snapW), height: Math.max(40, snapH) });
+            let targetX = startItemX;
+            let targetY = startItemY;
+            let targetRight = startItemX + startW;
+            let targetBottom = startItemY + startH;
+
+            if (direction.includes('e')) targetRight = startItemX + startW + dx;
+            if (direction.includes('w')) targetX = startItemX + dx;
+            if (direction.includes('s')) targetBottom = startItemY + startH + dy;
+            if (direction.includes('n')) targetY = startItemY + dy;
+
+            if (snapMode) {
+                if (direction.includes('e')) targetRight = Math.round(targetRight / 20) * 20;
+                if (direction.includes('w')) targetX = Math.round(targetX / 20) * 20;
+                if (direction.includes('s')) targetBottom = Math.round(targetBottom / 20) * 20;
+                if (direction.includes('n')) targetY = Math.round(targetY / 20) * 20;
             }
+
+            if (targetRight - targetX < 180) {
+                if (direction.includes('e')) targetRight = targetX + 180;
+                if (direction.includes('w')) targetX = targetRight - 180;
+            }
+            if (targetBottom - targetY < 100) {
+                if (direction.includes('s')) targetBottom = targetY + 100;
+                if (direction.includes('n')) targetY = targetBottom - 100;
+            }
+
+            const updates: Partial<Card> = {
+                width: Math.max(100, targetRight - targetX),
+                height: Math.max(40, targetBottom - targetY)
+            };
+            
+            if (direction.includes('w')) updates.x = targetX;
+            if (direction.includes('n')) updates.y = targetY;
+
+            onUpdate(updates);
+
             setIsResizing(false);
             document.body.style.userSelect = '';
             document.body.style.cursor = '';
         };
+
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
-    }, [item.width, item.height, canvasScale, onUpdate, x]);
+    }, [item.width, item.height, snapMode, canvasScale, onUpdate, x, y]);
 
     const showResizeHandle = item.type !== 'mindmap';
 
@@ -1269,7 +1321,7 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
         <motion.div
             ref={containerRef}
             data-item-id={item.id}
-            style={{ x, y, position: 'absolute', touchAction: 'none', ...(isSelected ? { '--tw-ring-color': 'var(--color-card-highlight)', borderRadius: CARD_STYLES.borderRadius } : {}) } as any}
+            style={{ x, y, position: 'absolute', touchAction: 'none' } as any}
 
             onPointerDown={handlePointerDown}
             onMouseDown={(e) => {
@@ -1281,7 +1333,7 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
                 e.nativeEvent.stopPropagation();
             }}
             onTouchStart={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}
-            className={`group/drag ${isDragging ? 'z-30' : 'z-10'} hover:z-20 nodrag ${isSelected ? 'ring-2' : ''}`}
+            className={`group/drag ${isDragging ? 'z-30' : 'z-10'} hover:z-20 nodrag`}
         >
             <ItemCard 
                 item={item} 
@@ -1295,21 +1347,52 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
                 allItems={allItems}
                 isSelected={isSelected}
             />
+
+            {/* 放置反馈特效（闪光） */}
+            {dropRipples.map(ripple => (
+                <motion.div
+                    key={ripple.id}
+                    initial={{ opacity: 0.5 }}
+                    animate={{ opacity: 0 }}
+                    transition={{ duration: 0.3, ease: "easeOut" }}
+                    onAnimationComplete={() => setDropRipples(prev => prev.filter(r => r.id !== ripple.id))}
+                    style={{
+                        position: 'absolute',
+                        inset: 0,
+                        backgroundColor: 'white',
+                        borderRadius: CARD_STYLES.borderRadius,
+                        pointerEvents: 'none',
+                        zIndex: 40
+                    }}
+                />
+            ))}
+
             {showResizeHandle && (
                 <>
+                    {/* Transparent resize handles for edges */}
+                    <div data-resize-handle onPointerDown={getResizeHandler('n')} className="absolute -top-1.5 left-2 right-2 h-3 cursor-ns-resize z-50 hover:bg-blue-500/20 rounded" title="调整上方高度" />
+                    <div data-resize-handle onPointerDown={getResizeHandler('s')} className="absolute -bottom-1.5 left-2 right-2 h-3 cursor-ns-resize z-50 hover:bg-blue-500/20 rounded" title="调整下方高度" />
+                    <div data-resize-handle onPointerDown={getResizeHandler('w')} className="absolute top-2 -left-1.5 bottom-2 w-3 cursor-ew-resize z-50 hover:bg-blue-500/20 rounded" title="调整左侧宽度" />
+                    <div data-resize-handle onPointerDown={getResizeHandler('e')} className="absolute top-2 -right-1.5 bottom-2 w-3 cursor-ew-resize z-50 hover:bg-blue-500/20 rounded" title="调整右侧宽度" />
+
+                    {/* Transparent resize handles for top corners */}
+                    <div data-resize-handle onPointerDown={getResizeHandler('nw')} className="absolute -top-2 -left-2 w-4 h-4 cursor-nwse-resize z-50 rounded-tl-xl" title="左上角缩放" />
+                    <div data-resize-handle onPointerDown={getResizeHandler('ne')} className="absolute -top-2 -right-2 w-4 h-4 cursor-nesw-resize z-50 rounded-tr-xl" title="右上角缩放" />
+                    
+                    {/* Visual corner handles for bottom corners */}
                     <div
                         data-resize-handle
-                        onPointerDown={getResizeHandler('left')}
+                        onPointerDown={getResizeHandler('sw')}
                         className="absolute bottom-0 left-0 w-5 h-5 cursor-nesw-resize flex items-center justify-center opacity-0 group-hover/drag:opacity-60 hover:!opacity-100 transition-opacity z-50 rounded-bl-xl"
-                        title="拖拽调整大小"
+                        title="左下角缩放"
                     >
                         <GripHorizontal size={12} className="text-gray-400 rotate-[45deg]" />
                     </div>
                     <div
                         data-resize-handle
-                        onPointerDown={getResizeHandler('right')}
+                        onPointerDown={getResizeHandler('se')}
                         className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize flex items-center justify-center opacity-0 group-hover/drag:opacity-60 hover:!opacity-100 transition-opacity z-50 rounded-br-xl"
-                        title="拖拽调整大小"
+                        title="右下角缩放"
                     >
                         <GripHorizontal size={12} className="text-gray-400 rotate-[-45deg]" />
                     </div>

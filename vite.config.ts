@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
     return {
       server: {
-        port: 1111,
+        port: 1151,
         host: '0.0.0.0',
         proxy: {
           // B站 API 代理 - 解决 CORS 和 Referer 问题

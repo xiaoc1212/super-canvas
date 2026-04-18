@@ -1,7 +1,7 @@
 import { ItemCard, DraggableItem } from './ItemCard';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { ProjectGroup, SecretItem as Card, ItemType } from '../types';
-import { Copy, Eye, EyeOff, Plus, Trash2, Check, Terminal, Key, Type, Save, LayoutGrid, List, Sparkles, X, ArrowRight, Image as ImageIcon, StickyNote, MousePointer2, Network, Palette, GripVertical, Link2, ExternalLink, Crosshair, Magnet, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, Columns3, Rows3, AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, ListTodo, Calendar, Circle, CheckCircle2 } from 'lucide-react';
+import { Copy, Eye, EyeOff, Plus, Trash2, Check, Terminal, Key, Type, Save, LayoutGrid, List, Sparkles, X, ArrowRight, Image as ImageIcon, StickyNote, MousePointer2, Network, Palette, GripVertical, Link2, ExternalLink, Crosshair, Magnet, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, Columns3, Rows3, ListTodo, Calendar, Circle, CheckCircle2 } from 'lucide-react';
 import { motion, useMotionValue, useTransform, useMotionTemplate, AnimatePresence } from 'motion/react';
 import TextareaAutosize from 'react-textarea-autosize';
 
@@ -987,6 +987,60 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     return () => window.removeEventListener('paste', handlePaste);
   }, [viewMode, onAddItem, onAddItems, getViewportCenterCanvasPoint]);
 
+  // 当开启强迫症模式时，自动对齐所有卡片到网格
+  const prevSnapModeRef = useRef(snapMode);
+  useEffect(() => {
+    if (snapMode && !prevSnapModeRef.current && group?.items) {
+      const updates: { id: string; updates: Partial<Card> }[] = [];
+      group.items.forEach(item => {
+        let needsUpdate = false;
+        const updatePayload: Partial<Card> = {};
+
+        if (item.x !== undefined) {
+          const snappedX = Math.round(item.x / 20) * 20;
+          if (snappedX !== item.x) {
+            updatePayload.x = snappedX;
+            needsUpdate = true;
+          }
+        }
+        if (item.y !== undefined) {
+          const snappedY = Math.round(item.y / 20) * 20;
+          if (snappedY !== item.y) {
+            updatePayload.y = snappedY;
+            needsUpdate = true;
+          }
+        }
+        if (item.width !== undefined) {
+          const snappedW = Math.max(40, Math.round(item.width / 20) * 20);
+          if (snappedW !== item.width) {
+            updatePayload.width = snappedW;
+            needsUpdate = true;
+          }
+        }
+        if (item.height !== undefined) {
+          const snappedH = Math.max(40, Math.round(item.height / 20) * 20);
+          if (snappedH !== item.height) {
+            updatePayload.height = snappedH;
+            needsUpdate = true;
+          }
+        }
+
+        if (needsUpdate) {
+          updates.push({ id: item.id, updates: updatePayload });
+        }
+      });
+
+      if (updates.length > 0) {
+        if (onUpdateItems) {
+          onUpdateItems(updates);
+        } else {
+          updates.forEach(u => onUpdateItem(u.id, u.updates));
+        }
+      }
+    }
+    prevSnapModeRef.current = snapMode;
+  }, [snapMode, group, onUpdateItems, onUpdateItem]);
+
 
 
   // Global mouse: pan + ghost drag drop + box select
@@ -1399,7 +1453,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     if (selectedIds.size < 2 || !group) return;
     const items = group.items.filter((i: Card) => selectedIds.has(i.id));
     items.sort((a: Card, b: Card) => (a.x || 0) - (b.x || 0));
-    const GAP = 20;
+    const GAP = 0;
     const baseY = Math.min(...items.map((i: Card) => i.y || 0));
     let cx = items[0].x || 0;
     const updates = items.map((item: Card) => {
@@ -1413,7 +1467,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     if (selectedIds.size < 2 || !group) return;
     const items = group.items.filter((i: Card) => selectedIds.has(i.id));
     items.sort((a: Card, b: Card) => (a.y || 0) - (b.y || 0));
-    const GAP = 20;
+    const GAP = 0;
     const baseX = Math.min(...items.map((i: Card) => i.x || 0));
     let cy = items[0].y || 0;
     const updates = items.map((item: Card) => {
@@ -1423,39 +1477,33 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     });
     batchUpdate(updates);
   };
-  const handleDistributeH = () => {
-    if (selectedIds.size < 3 || !group) return;
-    const items = group.items.filter((i: Card) => selectedIds.has(i.id));
-    items.sort((a: Card, b: Card) => (a.x || 0) - (b.x || 0));
-    const first = items[0], last = items[items.length - 1];
-    const startX = first.x || 0;
-    const endX = (last.x || 0) + getCardSize(last).w;
-    const totalW = items.reduce((s: number, i: Card) => s + getCardSize(i).w, 0);
-    const gap = (endX - startX - totalW) / (items.length - 1);
-    let cx = startX;
-    const updates = items.map((item: Card) => {
-      const u = { id: item.id, updates: { x: cx } };
-      cx += getCardSize(item).w + gap;
-      return u;
+
+
+  const handleGenerateDemo = () => {
+    const center = getViewportCenterCanvasPoint();
+    const startX = Math.round((center.x - 400) / 20) * 20;
+    const startY = Math.round((center.y - 200) / 20) * 20;
+
+    const demoItems = [
+      { type: 'text', value: '这是一段普通的文本记录，\n可以调整大小，自动适应内容。', x: startX, y: startY, width: 280, height: undefined },
+      { type: 'todo', value: '- [ ] 购买服务器\n- [x] 部署环境\n- [ ] 编写接口文档', x: startX + 300, y: startY, width: 280, height: undefined },
+      { type: 'mindmap', value: '核心需求', x: startX + 600, y: startY, width: 160, height: undefined },
+      { type: 'mindmap', value: '模块A', x: startX + 780, y: startY - 40, width: 160, height: undefined },
+      { type: 'mindmap', value: '模块B', x: startX + 780, y: startY + 40, width: 160, height: undefined },
+      { type: 'password', label: '数据库', value: 'root\n123456', x: startX, y: startY + 160, width: 280, height: undefined },
+      { type: 'code', label: 'Python', value: 'def hello_world():\n    print("Hello, Canvas!")', x: startX + 300, y: startY + 160, width: 440, height: 160 },
+      { type: 'image', value: 'https://images.unsplash.com/photo-1707343843437-caacff5cfa74', x: startX, y: startY + 340, width: 280, height: 200 },
+    ];
+
+    demoItems.forEach(item => {
+      onAddItem({
+        id: crypto.randomUUID(),
+        isNew: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        ...item
+      } as Card);
     });
-    batchUpdate(updates);
-  };
-  const handleDistributeV = () => {
-    if (selectedIds.size < 3 || !group) return;
-    const items = group.items.filter((i: Card) => selectedIds.has(i.id));
-    items.sort((a: Card, b: Card) => (a.y || 0) - (b.y || 0));
-    const first = items[0], last = items[items.length - 1];
-    const startY = first.y || 0;
-    const endY = (last.y || 0) + getCardSize(last).h;
-    const totalH = items.reduce((s: number, i: Card) => s + getCardSize(i).h, 0);
-    const gap = (endY - startY - totalH) / (items.length - 1);
-    let cy = startY;
-    const updates = items.map((item: Card) => {
-      const u = { id: item.id, updates: { y: cy } };
-      cy += getCardSize(item).h + gap;
-      return u;
-    });
-    batchUpdate(updates);
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1500,11 +1548,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
             <div className="w-px h-5 mx-0.5" style={{ backgroundColor: 'var(--color-toolbar-border)' }} />
             <button onClick={handleArrangeHorizontal} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-th-surface2 text-th-secondary hover:text-th transition-colors" title="横排排列"><Columns3 size={15} /></button>
             <button onClick={handleArrangeVertical} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-th-surface2 text-th-secondary hover:text-th transition-colors" title="竖排排列"><Rows3 size={15} /></button>
-            {selectedIds.size >= 3 && (<>
-              <div className="w-px h-5 mx-0.5" style={{ backgroundColor: 'var(--color-toolbar-border)' }} />
-              <button onClick={handleDistributeH} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-th-surface2 text-th-secondary hover:text-th transition-colors" title="横向等距分布"><AlignHorizontalSpaceBetween size={15} /></button>
-              <button onClick={handleDistributeV} className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-th-surface2 text-th-secondary hover:text-th transition-colors" title="纵向等距分布"><AlignVerticalSpaceBetween size={15} /></button>
-            </>)}
+
           </div>
         )}
 
@@ -1610,6 +1654,19 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                 </button>
                 <div className="absolute left-[calc(100%+16px)] top-1/2 -translate-y-1/2 bg-th-surface border border-th text-th text-xs px-3 py-1.5 rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity shadow-lg z-50">
                   智能导入
+                </div>
+              </div>
+              <div className="w-6 h-px my-1.5" style={{ backgroundColor: 'var(--color-toolbar-border)' }} />
+              <div className="group relative">
+                <button
+                  onClick={handleGenerateDemo}
+                  className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors duration-150 text-purple-500 hover:bg-th-surface2 hover:shadow-sm"
+                  title="生成演示页面"
+                >
+                  <Palette size={18} />
+                </button>
+                <div className="absolute left-[calc(100%+16px)] top-1/2 -translate-y-1/2 bg-th-surface border border-th text-th text-xs px-3 py-1.5 rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity shadow-lg z-50">
+                  生成演示页面
                 </div>
               </div>
             </div>
