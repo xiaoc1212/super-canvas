@@ -349,7 +349,8 @@ export const getDefaultCardSize = (type: string) => {
   switch (type) {
     case 'mindmap': defaultW = 160; defaultH = 60; break;
     case 'code': defaultW = 400; defaultH = 120; break;
-    case 'todo': defaultW = 260; defaultH = 180; break;
+    case 'todo': defaultW = 260; defaultH = 160; break;
+    case 'text': defaultW = 400; defaultH = 400; break;
     case 'image': defaultW = 280; defaultH = 200; break;
     case 'password': defaultW = 280; defaultH = 140; break;
     case 'link': defaultW = 280; defaultH = 180; break;
@@ -1186,7 +1187,9 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
           }
 
           const dim = getDefaultCardSize(type);
-          onAddItem({ id: crypto.randomUUID(), label: type === 'mindmap' ? '中心主题' : '', value: '', type, x: targetX, y: targetY, isNew: true, width: dim.w, height: dim.h });
+          let initialValue = '';
+          if (type === 'todo') initialValue = '- [ ] ';
+          onAddItem({ id: crypto.randomUUID(), label: type === 'mindmap' ? '中心主题' : '', value: initialValue, type, x: targetX, y: targetY, isNew: true, width: dim.w, height: dim.h });
         }
         ghostDragTypeRef.current = null;
         setGhostDrag(null);
@@ -1331,7 +1334,10 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
       y = Math.round(y);
     }
     const dim = getDefaultCardSize(type);
-    onAddItem({ id: crypto.randomUUID(), label: type === 'mindmap' ? '中心主题' : '', value: '', type, x, y, isNew: true, width: dim.w, height: dim.h });
+    let initialValue = '';
+    if (type === 'todo') initialValue = '- [ ] ';
+
+    onAddItem({ id: crypto.randomUUID(), label: type === 'mindmap' ? '中心主题' : '', value: initialValue, type, x, y, isNew: true, width: dim.w, height: dim.h });
   };
 
   const handleAddItem = (e: React.FormEvent) => {
@@ -1351,7 +1357,10 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
         y = Math.round(y);
       }
       const dim = getDefaultCardSize(newItemType);
-      onAddItem({ id: crypto.randomUUID(), label: newItemLabel, value: newItemValue, type: newItemType, x, y, width: dim.w, height: dim.h });
+      let val = newItemValue;
+      if (newItemType === 'todo' && !val) val = '- [ ] ';
+
+      onAddItem({ id: crypto.randomUUID(), label: newItemLabel, value: val, type: newItemType, x, y, width: dim.w, height: dim.h });
       setNewItemLabel('');
       setNewItemValue('');
       setIsAdding(false);
@@ -1387,7 +1396,23 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
 
   const getCardSize = (item: Card) => {
     const dim = getDefaultCardSize(item.type);
-    return { w: item.width || dim.w, h: item.height || dim.h };
+    let finalW = item.width || dim.w;
+    let finalH = item.height || dim.h;
+
+    // 如果卡片没有被强制设定宽高（比如文本或列表是自适应内容撑开的）
+    // 必须要从真实的 DOM 中去获取它实际撑开了多大，否则排列时会互相重叠
+    const el = document.querySelector(`[data-item-id="${item.id}"]`) as HTMLElement;
+    if (el) {
+      if (!item.width) {
+        // offsetWidth 是扣除了 6px 的物理尺寸，补回 6px 并向上取整到 20 的倍数
+        finalW = Math.ceil((el.offsetWidth + 6) / 20) * 20;
+      }
+      if (!item.height) {
+        finalH = Math.ceil((el.offsetHeight + 6) / 20) * 20;
+      }
+    }
+
+    return { w: finalW, h: finalH };
   };
 
   const handleUpdateMultipleItems = (dx: number, dy: number) => {
@@ -1499,8 +1524,6 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
       onAddItem({
         id: crypto.randomUUID(),
         isNew: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
         ...item
       } as Card);
     });
@@ -1682,7 +1705,17 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                   transition={{ duration: 0.15 }}
                 >
                   <ItemCard
-                    item={{ id: 'ghost', type: ghostDrag.type || 'todo', label: ghostDrag.type === 'mindmap' ? '中心主题' : '', value: '', x: 0, y: 0, isNew: true }}
+                    item={{ 
+                      id: 'ghost', 
+                      type: ghostDrag.type || 'todo', 
+                      label: ghostDrag.type === 'mindmap' ? '中心主题' : '', 
+                      value: '', 
+                      x: 0, 
+                      y: 0, 
+                      isNew: true,
+                      width: getDefaultCardSize(ghostDrag.type || 'todo').w,
+                      height: getDefaultCardSize(ghostDrag.type || 'todo').h
+                    }}
                     onCopy={() => { }}
                     onDelete={() => { }}
                     onUpdate={() => { }}

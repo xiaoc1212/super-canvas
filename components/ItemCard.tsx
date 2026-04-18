@@ -446,11 +446,8 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                                                 onChange={e => setEditingTodoText(e.target.value)}
                                                 onBlur={() => {
                                                     const newLines = [...lines];
-                                                    if (!editingTodoText.trim()) {
-                                                        newLines.splice(idx, 1);
-                                                    } else {
-                                                        newLines[idx] = (isChecked ? '- [x] ' : '- [ ] ') + editingTodoText;
-                                                    }
+                                                    // Removed auto-delete on blur so we can keep empty rows
+                                                    newLines[idx] = (isChecked ? '- [x] ' : '- [ ] ') + editingTodoText;
                                                     const newVal = newLines.join('\n');
                                                     setInlineValue(newVal);
                                                     onUpdate({ value: newVal });
@@ -472,7 +469,7 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                                                     setEditingTodoText(rawText);
                                                 }}
                                             >
-                                                {rawText || '...'}
+                                                {rawText || '未命名'}
                                             </span>
                                         )}
                                     </div>
@@ -495,7 +492,10 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                                                 newLines.splice(idx, 1);
                                                 const newVal = newLines.join('\n');
                                                 setInlineValue(newVal);
-                                                onUpdate({ value: newVal });
+                                                onUpdate({ 
+                                                    value: newVal,
+                                                    height: Math.max(160, Math.round((item.height || 160) / 20) * 20 - 40)
+                                                });
                                             }}
                                             className="p-1 px-1.5 flex-shrink-0 flex items-center justify-center text-th-secondary hover:text-red-500 rounded-sm transition-colors" 
                                             title="删除"
@@ -512,7 +512,10 @@ const ItemCardInner: React.FC<ItemCardProps> = ({ item, onCopy, onDelete, onUpda
                         onClick={() => {
                             const val = inlineValue ? inlineValue + '\n- [ ] ' : '- [ ] ';
                             setInlineValue(val);
-                            onUpdate({ value: val });
+                            onUpdate({ 
+                                value: val,
+                                height: Math.round((item.height || 160) / 20) * 20 + 40
+                            });
                             const newIdx = inlineValue ? inlineValue.split('\n').length : 0;
                             setEditingTodoIdx(newIdx);
                             setEditingTodoText("");

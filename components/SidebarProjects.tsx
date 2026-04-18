@@ -34,6 +34,7 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [deleteConfirm, setDeleteConfirm] = useState<{type: 'project' | 'group', projId: string, groupId?: string, name: string} | null>(null);
 
   const handleAdd = () => {
     onAddProject('未命名新项目');
@@ -135,7 +136,7 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        if(confirm(`确定要删除项目 "${proj.name}" 及所有子分组吗?`)) onDeleteProject(proj.id);
+                        setDeleteConfirm({ type: 'project', projId: proj.id, name: proj.name });
                       }}
                       className="p-1 hover:text-red-400 transition-colors"
                       title="删除项目"
@@ -205,7 +206,7 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              if(confirm(`确定要删除分组 "${group.name}" 吗?`)) onDeleteGroup(proj.id, group.id);
+                              setDeleteConfirm({ type: 'group', projId: proj.id, groupId: group.id, name: group.name });
                             }}
                             className="opacity-0 group-hover/grp:opacity-100 p-1 hover:text-red-400 transition-opacity ml-2 flex-shrink-0"
                             style={{ color: 'var(--color-text-muted)' }}
@@ -230,6 +231,52 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
             <span>本地存储模式 (LocalStorage)</span>
          </div>
       </div>
+
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-md p-4 animate-in fade-in duration-200">
+          <div className="bg-th-surface border border-th shadow-y-xl shadow-black/20 w-full max-w-[340px] flex flex-col overflow-hidden rounded-2xl animate-in zoom-in-[0.97] duration-200 ease-out">
+            <div className="px-6 pt-8 pb-6 flex flex-col items-center text-center">
+              <div className="w-14 h-14 rounded-full bg-red-500/10 flex items-center justify-center mb-5 text-red-500 shrink-0 ring-4 ring-red-500/5">
+                <Trash2 size={26} strokeWidth={1.5} />
+              </div>
+              <h2 className="text-[17px] font-bold text-th mb-2">确认删除{deleteConfirm.type === 'project' ? '项目' : '分组'}</h2>
+              <p className="text-[13px] text-th-secondary leading-relaxed">
+                即将永久删除 <span className="font-semibold text-th border-b border-dashed border-th-muted pb-[1px]">"{deleteConfirm.name}"</span>
+              </p>
+              {deleteConfirm.type === 'project' && (
+                <div className="mt-5 bg-red-500/5 border border-red-500/20 rounded-lg p-3 w-full text-center">
+                  <p className="text-xs text-red-400 font-medium leading-relaxed">
+                    警告：此操作不可逆！
+                    <br/>
+                    该项目及包含的所有数据将被清空。
+                  </p>
+                </div>
+              )}
+            </div>
+            <div className="px-6 pb-6 pt-2 flex gap-3">
+              <button 
+                onClick={() => setDeleteConfirm(null)} 
+                className="flex-1 px-4 py-2.5 text-[13px] font-medium text-th-secondary bg-th-surface2 border border-th hover:text-th hover:bg-th-border rounded-xl transition-all focus:outline-none active:scale-95"
+              >
+                取消
+              </button>
+              <button
+                onClick={() => {
+                  if (deleteConfirm.type === 'project') {
+                    onDeleteProject(deleteConfirm.projId);
+                  } else if (deleteConfirm.groupId) {
+                    onDeleteGroup(deleteConfirm.projId, deleteConfirm.groupId);
+                  }
+                  setDeleteConfirm(null);
+                }}
+                className="flex-1 px-4 py-2.5 text-[13px] font-medium text-white bg-red-500 hover:bg-red-600 rounded-xl transition-all shadow-md shadow-red-500/20 focus:outline-none active:scale-95"
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

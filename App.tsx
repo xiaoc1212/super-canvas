@@ -139,7 +139,10 @@ export default function App() {
 
   const deleteProject = (id: string) => {
     setProjects(prev => prev.filter(p => p.id !== id));
-    if (activeProjectId === id) setActiveProjectId(null);
+    if (activeProjectId === id) {
+        setActiveProjectId(null);
+        setActiveGroupId(null);
+    }
   };
 
   const updateProject = (id: string, name: string) => {
