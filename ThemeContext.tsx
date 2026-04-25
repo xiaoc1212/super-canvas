@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-export type ThemeName = 'dark' | 'light';
+export type ThemeName = 'dark' | 'light' | 'hermes-dark' | 'hermes-light';
+
+const VALID_THEMES: ThemeName[] = ['dark', 'light', 'hermes-dark', 'hermes-light'];
 
 interface ThemeContextType {
   theme: ThemeName;
@@ -19,7 +21,7 @@ export const useTheme = () => useContext(ThemeContext);
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setThemeState] = useState<ThemeName>(() => {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
+    if (saved && VALID_THEMES.includes(saved as ThemeName)) return saved as ThemeName;
     return 'light';
   });
 

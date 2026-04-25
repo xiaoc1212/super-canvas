@@ -3,7 +3,7 @@ import { SidebarProjects } from './components/SidebarProjects';
 import { SidebarGroups } from './components/SidebarGroups';
 import { ContentArea } from './components/ContentArea';
 import { ThemeSwitcher } from './components/ThemeSwitcher';
-import { Project, ProjectGroup, SecretItem } from './types';
+import { Project, ProjectGroup, SecretItem, normalizeProjectData, normalizeSecretItem } from './types';
 import { INITIAL_DATA } from './constants';
 import { Menu, X } from 'lucide-react';
 
@@ -15,13 +15,13 @@ export default function App() {
     const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (saved && saved !== 'undefined' && saved !== 'null') {
       try {
-        return JSON.parse(saved);
+        return normalizeProjectData(JSON.parse(saved));
       } catch (e) {
         console.error("Failed to parse saved data", e);
-        return INITIAL_DATA;
+        return normalizeProjectData(INITIAL_DATA);
       }
     }
-    return INITIAL_DATA;
+    return normalizeProjectData(INITIAL_DATA);
   });
   const [history, setHistory] = useState<Project[][]>([]);
   const [future, setFuture] = useState<Project[][]>([]);
@@ -186,11 +186,12 @@ export default function App() {
 
   const addItem = useCallback((item: SecretItem) => {
     if (!activeProjectId || !activeGroupId) return;
+    const normalizedItem = normalizeSecretItem(item);
     setProjects(prev => prev.map(p => {
       if (p.id === activeProjectId) {
         const updatedGroups = p.groups.map(g => {
           if (g.id === activeGroupId) {
-            return { ...g, items: [...g.items, item] };
+            return { ...g, items: [...g.items, normalizedItem] };
           }
           return g;
         });
@@ -264,11 +265,12 @@ export default function App() {
 
   const addItems = useCallback((items: SecretItem[]) => {
     if (!activeProjectId || !activeGroupId || items.length === 0) return;
+    const normalizedItems = items.map(normalizeSecretItem);
     setProjects(prev => prev.map(p => {
         if (p.id === activeProjectId) {
             const updatedGroups = p.groups.map(g => {
                 if (g.id === activeGroupId) {
-                    return { ...g, items: [...g.items, ...items] };
+                    return { ...g, items: [...g.items, ...normalizedItems] };
                 }
                 return g;
             });

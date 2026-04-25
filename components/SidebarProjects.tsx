@@ -149,9 +149,9 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
 
               {/* Groups (Children) */}
               {isExpanded && (
-                <div className="flex flex-col relative mt-0.5 mb-1 pl-4 before:absolute before:left-[14px] before:top-0 before:bottom-[10px] before:w-px before:bg-white/10">
+                <div className="flex flex-col relative mt-0.5 mb-1 pl-8 before:absolute before:left-[26px] before:top-0 before:bottom-[10px] before:w-px before:bg-white/10">
                   {proj.groups.length === 0 && (
-                      <div className="pl-6 py-1 text-[11px] italic" style={{ color: 'var(--color-text-muted)' }}>
+                      <div className="pl-2 py-1 text-[11px] italic" style={{ color: 'var(--color-text-muted)' }}>
                           空分组...
                       </div>
                   )}
@@ -160,7 +160,7 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
                      return (
                       <div
                         key={group.id}
-                        className={`group/grp relative flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-all ml-2`}
+                        className={`group/grp relative flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-all`}
                         style={{
                           backgroundColor: isGrpActive ? 'color-mix(in srgb, var(--color-primary) 15%, transparent)' : 'transparent',
                           color: isGrpActive ? 'var(--color-primary)' : 'opacity-80',

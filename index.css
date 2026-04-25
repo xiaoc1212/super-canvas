@@ -36,6 +36,7 @@
   --color-scrollbar-thumb: #52525b;
   --color-scrollbar-thumb-hover: #71717a;
   --body-text-class: text-zinc-200;
+  --color-primary-content: #ffffff;
 }
 
 /* 白色系 (Milanote风格) */
@@ -72,8 +73,122 @@
   --color-scrollbar-thumb: #d1d5db;
   --color-scrollbar-thumb-hover: #9ca3af;
   --body-text-class: text-gray-800;
+  --color-primary-content: #ffffff;
 }
 
+/* ── Hermes 暗色 (深海军蓝 + 金色强调) ── */
+[data-theme="hermes-dark"] {
+  --color-background: #0D0D1A;
+  --color-surface: #1A1A2E;
+  --color-surface2: #141425;
+  --color-primary: #FFD700;
+  --color-secondary: #C0C0C0;
+  --color-border: #2A2A45;
+  --color-text: #FFF8DC;
+  --color-text-secondary: #C0C0C0;
+  --color-text-muted: #8888aa;
+  --color-card-bg: #1A1A2E;
+  --color-card-header: #16213e;
+  --color-card-border: rgba(255, 215, 0, 0.08);
+  --color-card-border-hover: rgba(255, 215, 0, 0.2);
+  --color-card-text: #FFF8DC;
+  --color-card-text-secondary: #C0C0C0;
+  --color-input-bg: rgba(255, 255, 255, 0.04);
+  --color-canvas-bg: #0D0D1A;
+  --color-canvas-dot: rgba(255, 215, 0, 0.12);
+  --color-canvas-line-major: rgba(255, 255, 255, 0.06);
+  --color-canvas-line-minor: rgba(255, 255, 255, 0.02);
+  --color-toolbar-bg: #141425;
+  --color-toolbar-border: #2A2A45;
+  --color-shadow: rgba(0, 0, 0, 0.5);
+  --color-shadow-hover: rgba(0, 0, 0, 0.7);
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.5), 0 0 1px rgba(255, 215, 0, 0.05);
+  --color-ring-offset: #0D0D1A;
+  --color-selection-bg: rgba(255, 215, 0, 0.1);
+  --color-selection-border: rgba(255, 215, 0, 0.5);
+  --color-card-highlight: #FFD700;
+  --color-scrollbar-thumb: #2A2A45;
+  --color-scrollbar-thumb-hover: #3A3A55;
+  --body-text-class: text-amber-100;
+  --color-primary-content: #0D0D1A;
+  /* hermes 扩展变量 */
+  --color-accent: #FFD700;
+  --color-accent-hover: #FFBF00;
+  --color-accent-bg: rgba(255, 215, 0, 0.08);
+  --color-accent-bg-strong: rgba(255, 215, 0, 0.15);
+  --color-gold: #FFBF00;
+  --color-blue: #4DD0E1;
+  --color-error: #EF5350;
+  --color-success: #4CAF50;
+  --color-warning: #FFA726;
+  --color-info: #4DD0E1;
+  --color-code-bg: #1A1A2E;
+  --color-code-text: #f0c27f;
+}
+
+/* ── Hermes 亮色 (暖奶油色 + 深金色强调) ── */
+[data-theme="hermes-light"] {
+  --color-background: #FEFCF7;
+  --color-surface: #F3EEE3;
+  --color-surface2: #FAF7F0;
+  --color-primary: #B8860B;
+  --color-secondary: #5C5344;
+  --color-border: #E0D8C8;
+  --color-text: #1A1610;
+  --color-text-secondary: #5C5344;
+  --color-text-muted: #8a8070;
+  --color-card-bg: #FFFFFF;
+  --color-card-header: #FAF7F0;
+  --color-card-border: #E0D8C8;
+  --color-card-border-hover: #B8860B;
+  --color-card-text: #1A1610;
+  --color-card-text-secondary: #5C5344;
+  --color-input-bg: rgba(0, 0, 0, 0.03);
+  --color-canvas-bg: #FEFCF7;
+  --color-canvas-dot: rgba(184, 134, 11, 0.15);
+  --color-canvas-line-major: rgba(0, 0, 0, 0.06);
+  --color-canvas-line-minor: rgba(0, 0, 0, 0.02);
+  --color-toolbar-bg: #FAF7F0;
+  --color-toolbar-border: #E0D8C8;
+  --color-shadow: rgba(0, 0, 0, 0.06);
+  --color-shadow-hover: rgba(0, 0, 0, 0.12);
+  --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.05), 0 2px 10px rgba(184, 134, 11, 0.04);
+  --color-ring-offset: #FEFCF7;
+  --color-selection-bg: rgba(184, 134, 11, 0.1);
+  --color-selection-border: rgba(184, 134, 11, 0.6);
+  --color-card-highlight: #B8860B;
+  --color-scrollbar-thumb: #D5C9B0;
+  --color-scrollbar-thumb-hover: #B8860B;
+  --body-text-class: text-stone-800;
+  --color-primary-content: #ffffff;
+  /* hermes 扩展变量 */
+  --color-accent: #B8860B;
+  --color-accent-hover: #996F08;
+  --color-accent-bg: rgba(184, 134, 11, 0.08);
+  --color-accent-bg-strong: rgba(184, 134, 11, 0.15);
+  --color-gold: #8B6508;
+  --color-blue: #0288A8;
+  --color-error: #C62828;
+  --color-success: #3D8B40;
+  --color-warning: #E68A00;
+  --color-info: #0288A8;
+  --color-code-bg: #F5F0E5;
+  --color-code-text: #8b4513;
+}
+
+/* ── Hermes Skin 变体 (配合 hermes-dark/hermes-light 使用) ── */
+/* Ares (红色) */
+[data-theme="hermes-dark"][data-skin="ares"] { --color-primary: #FF4444; --color-accent: #FF4444; --color-card-highlight: #FF4444; --color-canvas-dot: rgba(255, 68, 68, 0.12); }
+[data-theme="hermes-light"][data-skin="ares"] { --color-primary: #C0392B; --color-accent: #C0392B; --color-card-highlight: #C0392B; --color-canvas-dot: rgba(192, 57, 43, 0.15); }
+/* Poseidon (海洋蓝) */
+[data-theme="hermes-dark"][data-skin="poseidon"] { --color-primary: #0EA5E9; --color-accent: #0EA5E9; --color-card-highlight: #0EA5E9; --color-canvas-dot: rgba(14, 165, 233, 0.12); }
+[data-theme="hermes-light"][data-skin="poseidon"] { --color-primary: #0369A1; --color-accent: #0369A1; --color-card-highlight: #0369A1; --color-canvas-dot: rgba(3, 105, 161, 0.15); }
+/* Sisyphus (紫色) */
+[data-theme="hermes-dark"][data-skin="sisyphus"] { --color-primary: #A78BFA; --color-accent: #A78BFA; --color-card-highlight: #A78BFA; --color-canvas-dot: rgba(167, 139, 250, 0.12); }
+[data-theme="hermes-light"][data-skin="sisyphus"] { --color-primary: #7C3AED; --color-accent: #7C3AED; --color-card-highlight: #7C3AED; --color-canvas-dot: rgba(124, 58, 237, 0.15); }
+/* Charizard (橙色) */
+[data-theme="hermes-dark"][data-skin="charizard"] { --color-primary: #FB923C; --color-accent: #FB923C; --color-card-highlight: #FB923C; --color-canvas-dot: rgba(251, 146, 60, 0.12); }
+[data-theme="hermes-light"][data-skin="charizard"] { --color-primary: #EA580C; --color-accent: #EA580C; --color-card-highlight: #EA580C; --color-canvas-dot: rgba(234, 88, 12, 0.15); }
 
 
 /* ========== SCROLLBAR ========== */
@@ -240,4 +355,161 @@ body {
   height: auto;
   border-radius: 6px;
   border: 1px solid var(--color-border);
+}
+
+/* ========== CODE BLOCK STYLES (Tiptap + lowlight) ========== */
+.markdown-prose pre {
+  background-color: #1e1e2e;
+  color: #cdd6f4;
+  border-radius: 8px;
+  padding: 1em 1.2em;
+  margin: 0.75em 0;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.85em;
+  line-height: 1.65;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  tab-size: 2;
+}
+
+/* 行内 code 不受 pre 样式影响 */
+.markdown-prose pre code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+/* ── highlight.js / lowlight syntax token colors (Catppuccin Mocha) ── */
+.markdown-prose .hljs-keyword,
+.markdown-prose .hljs-selector-tag,
+.markdown-prose .hljs-built_in { color: #cba6f7; }
+
+.markdown-prose .hljs-string,
+.markdown-prose .hljs-addition { color: #a6e3a1; }
+
+.markdown-prose .hljs-number,
+.markdown-prose .hljs-literal { color: #fab387; }
+
+.markdown-prose .hljs-comment,
+.markdown-prose .hljs-quote { color: #6c7086; font-style: italic; }
+
+.markdown-prose .hljs-title,
+.markdown-prose .hljs-title\.function_,
+.markdown-prose .hljs-section { color: #89b4fa; }
+
+.markdown-prose .hljs-variable,
+.markdown-prose .hljs-template-variable { color: #f5c2e7; }
+
+.markdown-prose .hljs-type,
+.markdown-prose .hljs-class .hljs-title { color: #f9e2af; }
+
+.markdown-prose .hljs-attr,
+.markdown-prose .hljs-attribute { color: #89dceb; }
+
+.markdown-prose .hljs-symbol,
+.markdown-prose .hljs-bullet { color: #f38ba8; }
+
+.markdown-prose .hljs-meta,
+.markdown-prose .hljs-meta .hljs-keyword { color: #fab387; }
+
+.markdown-prose .hljs-deletion { color: #f38ba8; background-color: rgba(243, 139, 168, 0.1); }
+.markdown-prose .hljs-addition { background-color: rgba(166, 227, 161, 0.1); }
+
+.markdown-prose .hljs-params { color: #f2cdcd; }
+
+.markdown-prose .hljs-operator,
+.markdown-prose .hljs-punctuation { color: #94e2d5; }
+
+.markdown-prose .hljs-property { color: #89dceb; }
+
+.markdown-prose .hljs-regexp { color: #f5c2e7; }
+
+.markdown-prose .hljs-tag { color: #f38ba8; }
+.markdown-prose .hljs-name { color: #89b4fa; }
+
+/* light 主题下代码块覆盖 */
+[data-theme="light"] .markdown-prose pre,
+[data-theme="hermes-light"] .markdown-prose pre {
+  background-color: #f6f8fa;
+  color: #24292f;
+  border-color: #d0d7de;
+}
+[data-theme="light"] .markdown-prose .hljs-keyword,
+[data-theme="hermes-light"] .markdown-prose .hljs-keyword,
+[data-theme="light"] .markdown-prose .hljs-built_in,
+[data-theme="hermes-light"] .markdown-prose .hljs-built_in { color: #cf222e; }
+
+[data-theme="light"] .markdown-prose .hljs-string,
+[data-theme="hermes-light"] .markdown-prose .hljs-string { color: #0a3069; }
+
+[data-theme="light"] .markdown-prose .hljs-number,
+[data-theme="hermes-light"] .markdown-prose .hljs-number { color: #0550ae; }
+
+[data-theme="light"] .markdown-prose .hljs-comment,
+[data-theme="hermes-light"] .markdown-prose .hljs-comment { color: #6e7781; }
+
+[data-theme="light"] .markdown-prose .hljs-title,
+[data-theme="hermes-light"] .markdown-prose .hljs-title { color: #8250df; }
+
+[data-theme="light"] .markdown-prose .hljs-variable,
+[data-theme="hermes-light"] .markdown-prose .hljs-variable { color: #953800; }
+
+[data-theme="light"] .markdown-prose .hljs-attr,
+[data-theme="hermes-light"] .markdown-prose .hljs-attr { color: #0550ae; }
+
+[data-theme="light"] .markdown-prose .hljs-tag,
+[data-theme="hermes-light"] .markdown-prose .hljs-tag { color: #116329; }
+
+/* ========== CODE BLOCK COPY BUTTON ========== */
+.code-copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  font-family: inherit;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+  z-index: 10;
+  line-height: 1.6;
+}
+pre:hover .code-copy-btn {
+  opacity: 1;
+}
+.code-copy-btn:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 0.85);
+}
+.code-copy-btn.copied {
+  opacity: 1;
+  background-color: rgba(76, 175, 80, 0.2);
+  color: #66bb6a;
+  border-color: rgba(76, 175, 80, 0.3);
+}
+
+/* light 主题下复制按钮 */
+[data-theme="light"] .code-copy-btn,
+[data-theme="hermes-light"] .code-copy-btn {
+  border-color: #d0d7de;
+  background-color: rgba(0, 0, 0, 0.04);
+  color: #656d76;
+}
+[data-theme="light"] .code-copy-btn:hover,
+[data-theme="hermes-light"] .code-copy-btn:hover {
+  background-color: rgba(0, 0, 0, 0.08);
+  color: #24292f;
+}
+[data-theme="light"] .code-copy-btn.copied,
+[data-theme="hermes-light"] .code-copy-btn.copied {
+  background-color: rgba(76, 175, 80, 0.1);
+  color: #2e7d32;
+  border-color: rgba(76, 175, 80, 0.3);
 }

@@ -1,16 +1,29 @@
 import React from 'react';
-import * as Lucide from 'lucide-react';
+import {
+  Box,
+  BoxSelect,
+  Folder,
+  FolderOpen,
+  Gamepad2,
+  Layers,
+  type LucideProps,
+} from 'lucide-react';
 
-interface IconProps extends Lucide.LucideProps {
+const PROJECT_ICONS: Record<string, React.ComponentType<LucideProps>> = {
+  Box,
+  BoxSelect,
+  Folder,
+  FolderOpen,
+  Gamepad2,
+  Layers,
+};
+
+interface IconProps extends LucideProps {
   name: string;
 }
 
 export const DynamicIcon: React.FC<IconProps> = ({ name, ...props }) => {
-  const IconComponent = (Lucide as any)[name];
-
-  if (!IconComponent) {
-    return <Lucide.BoxSelect {...props} />;
-  }
+  const IconComponent = PROJECT_ICONS[name] ?? BoxSelect;
 
   return <IconComponent {...props} />;
 };
