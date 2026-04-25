@@ -24,8 +24,50 @@ import {
 
 // ---- Canvas constants ----
 const CANVAS_SIZE = 6400;
-const MIN_SCALE = 0.2;
+const MIN_SCALE = 0.15;
 const MAX_SCALE = 3.0;
+// Visual soft limits (user-facing), actual clamp is at MIN/MAX_SCALE
+const SOFT_MIN_SCALE = 0.2;
+const SOFT_MAX_SCALE = 2.5;
+
+// tldraw-style discrete zoom steps for button controls
+const ZOOM_STEPS = [0.15, 0.2, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+
+function getNextZoomStep(current: number): number {
+  for (const step of ZOOM_STEPS) {
+    if (step > current + 0.005) return step;
+  }
+  return ZOOM_STEPS[ZOOM_STEPS.length - 1];
+}
+
+function getPrevZoomStep(current: number): number {
+  for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
+    if (ZOOM_STEPS[i] < current - 0.005) return ZOOM_STEPS[i];
+  }
+  return ZOOM_STEPS[0];
+}
+
+/**
+ * Soft-clamp with exponential damping (inspired by tldraw / Figma).
+ * Between SOFT and HARD limits the zoom decelerates exponentially,
+ * giving a "rubber-band" feel instead of a hard stop.
+ */
+function dampedZoom(rawScale: number): number {
+  if (rawScale >= SOFT_MIN_SCALE && rawScale <= SOFT_MAX_SCALE) return rawScale;
+
+  if (rawScale < SOFT_MIN_SCALE) {
+    // How far past the soft limit (0..1 range)
+    const overshoot = (SOFT_MIN_SCALE - rawScale) / (SOFT_MIN_SCALE - MIN_SCALE);
+    // Exponential damping: the further past, the harder it pushes back
+    const damped = SOFT_MIN_SCALE - (SOFT_MIN_SCALE - MIN_SCALE) * (1 - Math.exp(-2 * Math.max(0, overshoot)));
+    return Math.max(MIN_SCALE, damped);
+  }
+
+  // rawScale > SOFT_MAX_SCALE
+  const overshoot = (rawScale - SOFT_MAX_SCALE) / (MAX_SCALE - SOFT_MAX_SCALE);
+  const damped = SOFT_MAX_SCALE + (MAX_SCALE - SOFT_MAX_SCALE) * (1 - Math.exp(-2 * Math.max(0, overshoot)));
+  return Math.min(MAX_SCALE, damped);
+}
 
 /**
  * Milanote-style pan clamping.
@@ -843,17 +885,21 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   }, [getViewportMetrics]);
 
   const zoomAtClientPoint = useCallback((clientX: number, clientY: number, nextScale: number) => {
-    const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, nextScale));
+    // Apply soft damping near boundaries — no more hard clamp jumps
+    const newScale = dampedZoom(nextScale);
     const metrics = getViewportMetrics();
     if (!metrics) {
       canvasScaleRef.current = newScale;
       canvasScaleMV.set(newScale);
       if (zoomDebounceTimerRef.current) clearTimeout(zoomDebounceTimerRef.current);
-      zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(newScale), 60);
+      zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(newScale), 250);
       return;
     }
 
     const oldScale = canvasScaleRef.current;
+    // Skip update if scale didn't change (e.g. at hard boundary)
+    if (Math.abs(newScale - oldScale) < 1e-6) return;
+
     const focusX = (clientX - metrics.rect.left - cameraXRef.current) / oldScale;
     const focusY = (clientY - metrics.rect.top - cameraYRef.current) / oldScale;
     const nextX = clientX - metrics.rect.left - focusX * newScale;
@@ -862,8 +908,12 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     canvasScaleRef.current = newScale;
     canvasScaleMV.set(newScale);
 
+    // Debounce React state update (tldraw "efficient zoom" pattern):
+    // MotionValue drives the visual transform instantly, but React state
+    // only updates after 250ms of inactivity — avoids re-rendering the
+    // entire component tree during every frame of a zoom gesture.
     if (zoomDebounceTimerRef.current) clearTimeout(zoomDebounceTimerRef.current);
-    zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(newScale), 60);
+    zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(newScale), 250);
 
     // Bypass clampPan during zoom — let the focal-point math position
     // the canvas freely (industry standard: Figma / Miro behaviour).
@@ -874,11 +924,11 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   const handleZoomCenter = useCallback((newScale: number) => {
     const metrics = getViewportMetrics();
     if (!metrics) {
-      const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, newScale));
+      const clampedScale = dampedZoom(newScale);
       canvasScaleRef.current = clampedScale;
       canvasScaleMV.set(clampedScale);
       if (zoomDebounceTimerRef.current) clearTimeout(zoomDebounceTimerRef.current);
-      zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(clampedScale), 60);
+      zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(clampedScale), 250);
       return;
     }
 
@@ -934,7 +984,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     const scaleY = metrics.height / targetH;
     let newScale = Math.min(scaleX, scaleY);
     
-    newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, newScale));
+    newScale = Math.max(SOFT_MIN_SCALE, Math.min(SOFT_MAX_SCALE, newScale));
 
     const centerX = minX + contentW / 2;
     const centerY = minY + contentH / 2;
@@ -945,7 +995,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     canvasScaleRef.current = newScale;
     canvasScaleMV.set(newScale);
     if (zoomDebounceTimerRef.current) clearTimeout(zoomDebounceTimerRef.current);
-    zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(newScale), 60);
+    zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(newScale), 250);
     
     setCameraTransform(camX, camY, newScale);
   }, [getViewportMetrics, setCameraTransform, canvasScaleMV]);
@@ -1608,8 +1658,12 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
         if (!pending) return;
         pendingWheelRef.current = null;
 
-        // Gentle exponential factor: 0.9995^100 ≈ 0.951 (≈5% per scroll tick)
-        const factor = Math.pow(0.9995, pending.deltaY);
+        // Improved zoom speed curve (inspired by tldraw):
+        // - 0.998^dy gives smoother, more controllable zoom than 0.9995^dy
+        // - At typical dy≈100 (one scroll tick): factor ≈ 0.818 → ≈18% zoom per tick
+        // - Clamp accumulated deltaY to prevent wild jumps from trackpad inertia
+        const clampedDelta = Math.max(-600, Math.min(600, pending.deltaY));
+        const factor = Math.pow(0.998, clampedDelta);
         zoomAtClientPoint(pending.clientX, pending.clientY, canvasScaleRef.current * factor);
       });
     };
@@ -2157,7 +2211,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
             {/* Zoom Controls */}
             <div className="absolute right-6 top-6 z-50 flex items-center gap-1 border p-1.5 rounded-xl select-none" style={{ backgroundColor: 'var(--color-toolbar-bg)', borderColor: 'var(--color-toolbar-border)', boxShadow: 'var(--shadow-card)' }}>
               <button
-                onClick={() => handleZoomCenter(Math.max(MIN_SCALE, canvasScale - 0.1))}
+                onClick={() => handleZoomCenter(getPrevZoomStep(canvasScaleRef.current))}
                 className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-th-surface2 text-th-secondary hover:text-th transition-colors text-lg"
                 title="缩小"
               >−</button>
@@ -2169,7 +2223,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                 {Math.round(canvasScale * 100)}%
               </div>
               <button
-                onClick={() => handleZoomCenter(Math.min(MAX_SCALE, canvasScale + 0.1))}
+                onClick={() => handleZoomCenter(getNextZoomStep(canvasScaleRef.current))}
                 className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-th-surface2 text-th-secondary hover:text-th transition-colors text-lg"
                 title="放大"
               >+</button>
