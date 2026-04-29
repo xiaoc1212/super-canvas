@@ -1,6 +1,7 @@
 import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig(() => {
     return {
@@ -48,8 +49,19 @@ export default defineConfig(() => {
       },
       server: {
         port: 3000,
+        strictPort: true, // 强制只使用 3000，如果占用直接报错/退出，绝不顺延
         host: '0.0.0.0',
         proxy: {
+          // B站图片代理 - 解决封面防盗链/Referer 导致的空白预览
+          '/api/bilibili-image': {
+            target: 'https://i0.hdslb.com',
+            changeOrigin: true,
+            rewrite: (requestPath: string) => requestPath.replace(/^\/api\/bilibili-image/, ''),
+            headers: {
+              'Referer': 'https://www.bilibili.com',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+            },
+          },
           // B站 API 代理 - 解决 CORS 和 Referer 问题
           '/api/bilibili': {
             target: 'https://api.bilibili.com',
@@ -58,6 +70,7 @@ export default defineConfig(() => {
             headers: {
               'Referer': 'https://www.bilibili.com',
               'Origin': 'https://www.bilibili.com',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
             },
           },
           // LLM API 代理 - 转发到 AI Provider（OpenAI/DeepSeek/自定义）
@@ -95,7 +108,7 @@ export default defineConfig(() => {
           },
         },
       },
-      plugins: [react()],
+      plugins: [tailwindcss(), react()],
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),

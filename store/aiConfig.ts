@@ -27,6 +27,12 @@ export const PROVIDERS: Record<string, ProviderPreset> = {
     defaultModel: 'deepseek-chat',
     models: ['deepseek-chat', 'deepseek-reasoner'],
   },
+  hermes: {
+    name: 'Hermes Agent',
+    baseUrl: 'http://127.0.0.1:8642/v1',
+    defaultModel: 'hermes-agent',
+    models: ['hermes-agent'],
+  },
   custom: {
     name: '自定义',
     baseUrl: 'http://localhost:8317/v1',
@@ -68,7 +74,15 @@ export function isLocalAIBaseUrl(baseUrl: string): boolean {
 }
 
 export function isApiKeyRequired(config: Pick<AIConfig, 'provider' | 'baseUrl'>): boolean {
-  return !isLocalAIBaseUrl(config.baseUrl) && config.provider !== 'custom';
+  return !isLocalAIBaseUrl(config.baseUrl) && config.provider !== 'custom' && config.provider !== 'hermes';
+}
+
+/**
+ * 判断是否使用 Hermes Agent 作为后端。
+ * Hermes Agent 自带长期记忆和工具执行能力，前端可相应调整行为。
+ */
+export function isHermesProvider(config: Pick<AIConfig, 'provider'>): boolean {
+  return config.provider === 'hermes';
 }
 
 export function hasAIConnectionConfig(config: Pick<AIConfig, 'provider' | 'baseUrl' | 'apiKey'>): boolean {

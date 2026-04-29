@@ -1,13 +1,14 @@
 import { ItemCard, DraggableItem } from './ItemCard';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { ProjectGroup, SecretItem as Card, ItemType, normalizeSecretItem } from '../types';
-import { Copy, Eye, EyeOff, Plus, Trash2, Check, Terminal, Key, Type, Save, LayoutGrid, List, X, ArrowRight, Image as ImageIcon, StickyNote, MousePointer2, Network, Palette, GripVertical, Link2, ExternalLink, Crosshair, Maximize, Magnet, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, Columns3, Rows3, ListTodo, Calendar, Circle, CheckCircle2, Send, MessageSquare, Sparkles, Settings2, Loader2, Inbox } from 'lucide-react';
+import { Copy, Eye, EyeOff, Plus, Trash2, Check, Terminal, Key, Type, Save, LayoutGrid, List, X, ArrowRight, Image as ImageIcon, StickyNote, MousePointer2, Network, Palette, GripVertical, GripHorizontal, Link2, ExternalLink, Crosshair, Maximize, Magnet, AlignStartVertical, AlignEndVertical, AlignStartHorizontal, AlignEndHorizontal, Columns3, Rows3, ListTodo, Calendar, Circle, CheckCircle2, Send, MessageSquare, Sparkles, Settings2, Loader2, Inbox, PanelLeft, PanelRight, PanelBottom } from 'lucide-react';
 import { motion, useMotionValue, useTransform, useMotionTemplate, AnimatePresence } from 'motion/react';
 import TextareaAutosize from 'react-textarea-autosize';
 import { executeAction, BoardActionContext } from '../store/boardActions';
 import { SuperTodoBoard } from './SuperTodoBoard';
 import { AISettingsPanel } from './AISettingsPanel';
-import { processAICommand, AIAttachment, testConnection } from '../store/aiService';
+import { processAICommand, testConnection } from '../store/aiService';
+import type { AIAttachment, ChatHistoryEntry } from '../store/aiService';
 import { AI_CONFIG_UPDATED_EVENT, hasAIConnectionConfig, loadAIConfig, saveAIConfig, type AIConfigSaveReason } from '../store/aiConfig';
 import { playThock } from '../utils/audio';
 import {
@@ -70,34 +71,35 @@ function dampedZoom(rawScale: number): number {
 }
 
 /**
- * Milanote-style pan clamping.
+ * Pan clamping — "visible margin" approach (Figma / tldraw style).
  *
- * Rules:
- *  - When the scaled canvas is LARGER than the viewport on an axis,
- *    don't let the user drag past the edge (no blank space visible).
- *  - When the scaled canvas is SMALLER than the viewport on an axis,
- *    lock it to the center (no free panning on that axis).
+ * Instead of strict containment, we only require that at least
+ * MIN_VISIBLE_EDGE pixels of the canvas remain visible in the viewport
+ * on each axis. This gives the user full freedom to pan without the
+ * "stuck" feeling that strict containment causes at low zoom levels.
+ *
+ * At any zoom level the user can freely drag in all directions — the
+ * canvas only stops when it would be scrolled entirely out of sight.
  */
 function clampPan(px: number, py: number, scale: number, vw: number, vh: number) {
   const cw = CANVAS_SIZE * scale;
   const ch = CANVAS_SIZE * scale;
 
-  let x: number, y: number;
+  // At least this many screen-px of canvas must stay visible on each edge.
+  // Using a percentage of the viewport ensures it scales naturally.
+  const MIN_VISIBLE_EDGE = 200;
 
-  if (cw <= vw) {
-    // Canvas fits inside viewport → center it
-    x = (vw - cw) / 2;
-  } else {
-    // Canvas is bigger → allow panning but never reveal blank space
-    // position 0 = left edge aligned, position (vw - cw) = right edge aligned
-    x = Math.min(0, Math.max(vw - cw, px));
-  }
+  // Horizontal: canvas left edge can go as far right as (vw - MIN_VISIBLE_EDGE)
+  //             canvas right edge can go as far left as MIN_VISIBLE_EDGE
+  //   → px ranges from (MIN_VISIBLE_EDGE - cw)  to  (vw - MIN_VISIBLE_EDGE)
+  const xMin = MIN_VISIBLE_EDGE - cw;
+  const xMax = vw - MIN_VISIBLE_EDGE;
+  const x = Math.max(xMin, Math.min(xMax, px));
 
-  if (ch <= vh) {
-    y = (vh - ch) / 2;
-  } else {
-    y = Math.min(0, Math.max(vh - ch, py));
-  }
+  // Vertical: same logic
+  const yMin = MIN_VISIBLE_EDGE - ch;
+  const yMax = vh - MIN_VISIBLE_EDGE;
+  const y = Math.max(yMin, Math.min(yMax, py));
 
   return { x, y };
 }
@@ -128,6 +130,8 @@ interface ContentAreaProps {
   onUpdateItems?: (updates: { id: string, updates: Partial<Card> }[]) => void;
   onDeleteItem: (itemId: string) => void;
 }
+
+type ChatDock = 'left' | 'right' | 'bottom';
 
 // --- Smart Import Logic ---
 interface ParsedItem {
@@ -454,7 +458,7 @@ const ConnectionLines: React.FC<{ items: Card[] }> = ({ items }) => {
       const dirY = dy > 0 ? 1 : -1;
       const spineX = startX + Math.min(24, dx * 0.5);
       const r = Math.min(16, absDy / 2, spineX - startX);
-      
+
       let d = '';
       if (absDy < 4) {
         d = `M ${startX} ${startY} L ${endX} ${endY}`;
@@ -505,7 +509,7 @@ const ConnectionLines: React.FC<{ items: Card[] }> = ({ items }) => {
         const dirY = dy > 0 ? 1 : -1;
         const spineX = startX + Math.min(24, dx * 0.5);
         const r = Math.min(16, absDy / 2, spineX - startX);
-        
+
         let d = '';
         if (absDy < 4) {
           d = `M ${startX} ${startY} L ${endX} ${endY}`;
@@ -541,6 +545,16 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   const [viewMode, setViewMode] = useState<'list' | 'grid' | 'canvas'>('canvas');
   const [snapMode, setSnapMode] = useState(true);
   const [autoLayout, setAutoLayout] = useState(true);
+
+  // ── 碰撞高亮线状态 ──
+  const [snapGuides, setSnapGuides] = useState<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
+  useEffect(() => {
+    const handler = (e: Event) => {
+      setSnapGuides((e as CustomEvent).detail || []);
+    };
+    window.addEventListener('snap-guides', handler);
+    return () => window.removeEventListener('snap-guides', handler);
+  }, []);
 
   // ---- 思维导图自动排版算法 ----
   const layoutMindmapTree = useCallback((rootId: string, allItems: Card[], newNode?: Card) => {
@@ -691,6 +705,23 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   const [isTodoMatrixOpen, setIsTodoMatrixOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [chatDock, setChatDock] = useState<ChatDock>(() => {
+    if (typeof window === 'undefined') return 'right';
+    const saved = window.localStorage.getItem('supercanvas_chat_dock');
+    return saved === 'left' || saved === 'bottom' || saved === 'right' ? saved : 'right';
+  });
+  const [chatPaneSize, setChatPaneSize] = useState(() => {
+    if (typeof window === 'undefined') return { width: 360, height: 280 };
+    try {
+      const saved = JSON.parse(window.localStorage.getItem('supercanvas_chat_size') || '{}');
+      return {
+        width: typeof saved.width === 'number' ? saved.width : 360,
+        height: typeof saved.height === 'number' ? saved.height : 280,
+      };
+    } catch {
+      return { width: 360, height: 280 };
+    }
+  });
   const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'system', text: string }[]>([]);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
   const [showAiSettings, setShowAiSettings] = useState(false);
@@ -698,6 +729,83 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   const [cachedModels, setCachedModels] = useState<string[]>([]);
   const modelsFetched = useRef(false);
   const [aiConfigVersion, setAiConfigVersion] = useState(0);
+
+  useEffect(() => {
+    localStorage.setItem('supercanvas_chat_dock', chatDock);
+  }, [chatDock]);
+
+  useEffect(() => {
+    localStorage.setItem('supercanvas_chat_size', JSON.stringify(chatPaneSize));
+  }, [chatPaneSize]);
+
+  const setChatDockAndFocus = useCallback((dock: ChatDock) => {
+    setChatDock(dock);
+    setTimeout(() => chatInputRef.current?.focus(), 80);
+  }, []);
+
+  const handleChatPaneDrag = useCallback((e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button, select, input, textarea')) return;
+    e.preventDefault();
+    const workspace = outerScrollRef.current?.parentElement;
+    document.body.style.cursor = 'grabbing';
+
+    const updateDock = (clientX: number, clientY: number) => {
+      const rect = workspace?.getBoundingClientRect();
+      if (!rect) return;
+      const relX = (clientX - rect.left) / rect.width;
+      const relY = (clientY - rect.top) / rect.height;
+      if (relY > 0.68) setChatDock('bottom');
+      else if (relX < 0.38) setChatDock('left');
+      else setChatDock('right');
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      updateDock(ev.clientX, ev.clientY);
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.cursor = '';
+      updateDock(ev.clientX, ev.clientY);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, []);
+
+  const handleChatPaneResize = useCallback((e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const start = chatPaneSize;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = chatDock === 'bottom' ? 'row-resize' : 'col-resize';
+
+    const onMove = (ev: PointerEvent) => {
+      if (chatDock === 'bottom') {
+        const nextHeight = Math.max(180, Math.min(520, start.height - (ev.clientY - startY)));
+        setChatPaneSize(prev => ({ ...prev, height: nextHeight }));
+      } else if (chatDock === 'left') {
+        const nextWidth = Math.max(260, Math.min(560, start.width + (ev.clientX - startX)));
+        setChatPaneSize(prev => ({ ...prev, width: nextWidth }));
+      } else {
+        const nextWidth = Math.max(260, Math.min(560, start.width - (ev.clientX - startX)));
+        setChatPaneSize(prev => ({ ...prev, width: nextWidth }));
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, [chatDock, chatPaneSize]);
 
   useEffect(() => {
     const handleAIConfigUpdated = (event: Event) => {
@@ -758,45 +866,59 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   const cameraY = useMotionValue(0);
   const bgPosStr = useMotionTemplate`${cameraX}px ${cameraY}px`;
 
-  // === Blender view2d_dot_grid_draw 算法精确移植 ===
-  // 源码: source/blender/editors/interface/view2d/view2d.cc:1262
-  // 核心思路: 点大小 clamp 在固定范围, 用 alpha 补偿亮度, 最后一层用 fade 过渡
-  const GRID_MIN_STEP = GRID_STEP; // NODE_GRID_STEP_SIZE (世界坐标基础步长)
-  const GRID_SUBDIVISIONS = 3;     // TH_NODE_GRID_LEVELS (显示多少层)
-  const SUBDIVISION_SCALE = 5;     // 每层是上一层的5倍
-  const MIN_DOT_SIZE = 1.5;        // 最小点半径 (CSS px, 对应 Blender 的 min_point_size)
-  const MAX_DOT_SIZE = 2.2;        // 最大点半径 (CSS px, 对应 Blender 的 max_point_size)
+  // === 点阵网格 (基于 tldraw DefaultGrid.tsx 源码的做法) ===
+  // tldraw 使用多层 SVG pattern，每层有 {min, mid, step} 配置:
+  //   - step: 网格间距的倍数
+  //   - min/mid: 控制 opacity 过渡的缩放范围
+  //   - 当 zoom < mid 时, opacity = modulate(zoom, [min, mid], [0, 1])
+  //   - 当 zoom >= mid 时, opacity = 1
+  // 我们用 CSS radial-gradient 复现同样的逻辑。
+  // 参考: https://github.com/tldraw/tldraw/blob/main/packages/editor/src/lib/components/default-components/DefaultGrid.tsx
+  const GRID_BASE = GRID_STEP; // 基础世界坐标间距 (20px)
+  const GRID_STEPS = [
+    { min: -1,   mid: 0.15,  step: 4  },  // 最粗层: 80px 间距
+    { min: 0.05, mid: 0.375, step: 2  },  // 中层: 40px 间距
+    { min: 0.15, mid: 1,     step: 1  },  // 基础层: 20px 间距
+  ];
 
-  // 合并网格背景计算：一次 useTransform 同时生成 image 和 size 字符串
+  // modulate: tldraw 的线性范围映射函数
+  // modulate(value, [fromMin, fromMax], [toMin, toMax])
+  const modulate = (value: number, rangeA: [number, number], rangeB: [number, number]) => {
+    const [fromMin, fromMax] = rangeA;
+    const [toMin, toMax] = rangeB;
+    const result = toMin + ((value - fromMin) / (fromMax - fromMin)) * (toMax - toMin);
+    return Math.min(Math.max(result, Math.min(toMin, toMax)), Math.max(toMin, toMax));
+  };
+
   const gridBgComputed = useTransform(canvasScaleMV, (zoom) => {
-    const viewLevel = Math.log(GRID_MIN_STEP / (1 / zoom)) / Math.log(SUBDIVISION_SCALE);
-    const largestVisibleLevel = Math.floor(viewLevel);
     const gradients: string[] = [];
     const sizes: string[] = [];
 
-    for (let offset = 0; offset <= GRID_SUBDIVISIONS; offset++) {
-      const level = largestVisibleLevel - offset;
-      if (level < 0) break;
+    for (const { min, mid, step } of GRID_STEPS) {
+      const screenStep = step * GRID_BASE * zoom;
 
-      const levelScale = Math.pow(SUBDIVISION_SCALE, level);
-      const pointSizePrecise = MIN_DOT_SIZE * levelScale * zoom;
-      const pointSizeDraw = Math.ceil(Math.max(MIN_DOT_SIZE, Math.min(MAX_DOT_SIZE, pointSizePrecise)));
-      const alpha = Math.pow(pointSizePrecise / pointSizeDraw, 2);
-      if (alpha < 0.01) break;
-      const alphaClamped = Math.max(0, Math.min(1, (1 + 0.01) * alpha - 0.01));
+      // 太小了看不见，跳过
+      if (screenStep < 2.5) continue;
 
-      const isLastLevel = offset === GRID_SUBDIVISIONS;
-      const subdivisionFade = isLastLevel ? (1 - (viewLevel - Math.floor(viewLevel))) : 1;
-      const finalAlpha = Math.round(alphaClamped * subdivisionFade * 100);
-      if (finalAlpha < 1) continue;
+      // 计算 opacity: 和 tldraw 一样的逻辑
+      const opacity = zoom < mid ? modulate(zoom, [min, mid], [0, 1]) : 1;
+      if (opacity <= 0) continue;
 
-      const r = (pointSizeDraw / 2).toFixed(1);
-      gradients.push(`radial-gradient(circle, color-mix(in srgb, var(--color-canvas-dot) ${finalAlpha}%, transparent) ${r}px, transparent ${r}px)`);
-      const screenStep = GRID_MIN_STEP * levelScale * zoom;
+      const alphaPercent = Math.round(opacity * 100);
+      const dotColor = alphaPercent >= 100
+        ? 'var(--color-canvas-dot)'
+        : `color-mix(in srgb, var(--color-canvas-dot) ${alphaPercent}%, transparent)`;
+
+      // 硬边缘 1px 直径圆点 (和 tldraw 的 r=1 circle 一致)
+      gradients.push(`radial-gradient(circle, ${dotColor} 0.5px, transparent 0.5px)`);
       sizes.push(`${screenStep}px ${screenStep}px`);
     }
-    // 用分隔符编码成一个字符串，渲染时拆分
-    return `${gradients.join(', ') || 'none'}|||${sizes.join(', ') || 'auto'}`;
+
+    if (gradients.length === 0) {
+      return 'none|||auto';
+    }
+
+    return `${gradients.join(', ')}|||${sizes.join(', ')}`;
   });
   const bgImageStr = useTransform(gridBgComputed, (v) => v.split('|||')[0]);
   const bgSizeStr = useTransform(gridBgComputed, (v) => v.split('|||')[1]);
@@ -959,10 +1081,10 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
       let h = size.h;
       const el = document.querySelector(`[data-item-id="${item.id}"]`) as HTMLElement;
       if (el) {
-         w = item.width || el.offsetWidth;
-         h = item.height || el.offsetHeight;
+        w = item.width || el.offsetWidth;
+        h = item.height || el.offsetHeight;
       }
-      
+
       const x = item.x || 0;
       const y = item.y || 0;
       if (x < minX) minX = x;
@@ -975,7 +1097,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
 
     const contentW = maxX - minX;
     const contentH = maxY - minY;
-    
+
     const padding = 100;
     const targetW = contentW + padding * 2;
     const targetH = contentH + padding * 2;
@@ -983,12 +1105,12 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     const scaleX = metrics.width / targetW;
     const scaleY = metrics.height / targetH;
     let newScale = Math.min(scaleX, scaleY);
-    
+
     newScale = Math.max(SOFT_MIN_SCALE, Math.min(SOFT_MAX_SCALE, newScale));
 
     const centerX = minX + contentW / 2;
     const centerY = minY + contentH / 2;
-    
+
     const camX = metrics.width / 2 - centerX * newScale;
     const camY = metrics.height / 2 - centerY * newScale;
 
@@ -996,7 +1118,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     canvasScaleMV.set(newScale);
     if (zoomDebounceTimerRef.current) clearTimeout(zoomDebounceTimerRef.current);
     zoomDebounceTimerRef.current = setTimeout(() => setCanvasScale(newScale), 250);
-    
+
     setCameraTransform(camX, camY, newScale);
   }, [getViewportMetrics, setCameraTransform, canvasScaleMV]);
   const selectionBoxRef = useRef<{ startX: number, startY: number, endX: number, endY: number } | null>(null);
@@ -1442,7 +1564,10 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
       if (ghostDragTypeRef.current) return;
       if (e.button !== 0 && e.button !== 1) return;
 
-      // Space + Left Click OR Middle Click = Pan, even when starting over a card.
+      const startedOnCard = isOnCard(e.target);
+      if (e.button === 0 && startedOnCard) return;
+
+      // Space + Left Click OR Middle Click = Pan.
       if (e.button === 1 || (e.button === 0 && spaceHeldRef.current)) {
         e.preventDefault();
         isPanningRef.current = true;
@@ -1451,8 +1576,6 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
         container.style.cursor = 'grabbing';
         return;
       }
-
-      if (isOnCard(e.target)) return;
 
       // Default Left Click = Box Select
       if (e.button === 0) {
@@ -1550,7 +1673,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
         const rect = container.getBoundingClientRect();
         const startPos = ghostDragStartRef.current;
         const dist = startPos ? Math.hypot(e.clientX - startPos.x, e.clientY - startPos.y) : 100;
-        
+
         // 距离大于 60 且在画布范围内才生成
         if (dist > 60 && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
           const type = ghostDragTypeRef.current!;
@@ -1589,7 +1712,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
             cardType: type,
             position: { x: targetX, y: targetY },
           }, actionContext);
-          
+
           playThock('up');
         }
         ghostDragTypeRef.current = null;
@@ -1822,6 +1945,10 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     return { attachments, cleanText };
   };
 
+  const wantsBoardMutationFromChat = (text: string) => {
+    return /(?:创建|新建|生成|添加|加入|放到|放进|整理到|写到|存到|变成|转成|拆成).*(?:画板|卡片|待办|清单|节点|脑图)|(?:画板|卡片|待办|清单|节点|脑图).*(?:创建|新建|生成|添加|加入|整理|拆成|转成)|create\s+(?:card|cards|todo)|add\s+(?:card|cards|todo)/i.test(text);
+  };
+
   const handleChatSubmit = async () => {
     const text = chatInput.trim();
     if (!text) return;
@@ -1833,6 +1960,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     // ── 预处理：检测 URL / 图片链接 ──
     const { attachments, cleanText } = extractAttachments(text);
     const hasAttachments = attachments.length > 0;
+    const wantsBoardMutation = wantsBoardMutationFromChat(text);
 
     // ── 优先走 AI 模型（如果已配置）──
     const aiConfig = loadAIConfig();
@@ -1844,38 +1972,24 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
       setIsAiThinking(true);
       setChatMessages(prev => [...prev, { role: 'system', text: hasAttachments ? '🔗 检测到链接/图片，AI 正在分析...' : '🤔 AI 正在思考...' }]);
       try {
-        const actions = await processAICommand(text, group, selectedIds, attachments.length > 0 ? attachments : undefined);
+        const actions = await processAICommand(text, group, selectedIds, attachments.length > 0 ? attachments : undefined, chatMessages as ChatHistoryEntry[]);
         // 移除 "正在思考" 消息
         setChatMessages(prev => prev.slice(0, -1));
         let totalOps = 0;
         for (const action of actions) {
+          if (action.type === 'chat_response') {
+            setChatMessages(prev => [...prev, { role: 'system', text: action.content }]);
+            continue;
+          }
           const result = executeAction(action, actionContext);
           if (result.success) totalOps++;
         }
-        setChatMessages(prev => [...prev, { role: 'system', text: `✨ AI 已执行 ${totalOps} 个操作` }]);
-      } catch (err: any) {
-        // AI 失败时，如果有附件则降级为本地创建
-        setChatMessages(prev => prev.slice(0, -1));
-        if (hasAttachments) {
-          // 降级：本地直接创建链接/图片卡片
-          let fallbackOps = 0;
-          for (const att of attachments) {
-            if (att.type === 'image') {
-              const result = executeAction({ type: 'create_card', cardType: 'image', content: att.value }, actionContext);
-              if (result.success) fallbackOps++;
-            } else {
-              const result = executeAction({ type: 'create_card', cardType: 'link', content: att.value }, actionContext);
-              if (result.success) fallbackOps++;
-            }
-          }
-          if (cleanText) {
-            const result = executeAction({ type: 'create_card', cardType: 'text', content: cleanText }, actionContext);
-            if (result.success) fallbackOps++;
-          }
-          setChatMessages(prev => [...prev, { role: 'system', text: `⚠️ AI 连接失败，已本地创建 ${fallbackOps} 张卡片` }]);
-        } else {
-          setChatMessages(prev => [...prev, { role: 'system', text: `❌ ${err.message}` }]);
+        if (totalOps > 0) {
+          setChatMessages(prev => [...prev, { role: 'system', text: `✨ AI 已执行 ${totalOps} 个操作` }]);
         }
+      } catch (err: any) {
+        setChatMessages(prev => prev.slice(0, -1));
+        setChatMessages(prev => [...prev, { role: 'system', text: `❌ ${err.message}` }]);
       } finally {
         setIsAiThinking(false);
       }
@@ -1884,7 +1998,17 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
 
     // ── Fallback：本地解析引擎（无 AI 配置）──
 
-    // 如果有 URL/图片附件 → 直接创建链接/图片卡片
+    if (!wantsBoardMutation) {
+      setChatMessages(prev => [...prev, {
+        role: 'system',
+        text: hasAttachments
+          ? '已收到链接/图片。当前未配置 AI，我不会自动把对话写进画板；如果要创建卡片，请明确说“添加到画板”或“创建卡片”。'
+          : '已收到。当前未配置 AI，我不会自动把普通对话变成卡片；如果要写入画板，请明确说“创建卡片”或“整理到画板”。'
+      }]);
+      return;
+    }
+
+    // 明确要求写入画板时，URL/图片附件 → 创建链接/图片卡片
     if (hasAttachments) {
       let localOps = 0;
       for (const att of attachments) {
@@ -1930,7 +2054,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
         }, actionContext);
         setChatMessages(prev => [...prev, { role: 'system', text: `✅ ${result.message}` }]);
       } else {
-        // 自然语言：创建一张文本卡片
+        // 明确要求写入画板的自然语言：创建一张文本卡片
         const result = executeAction({
           type: 'create_card',
           cardType: 'text',
@@ -1999,11 +2123,6 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   };
   const handleArrangeVertical = () => {
     executeAction({ type: 'arrange_cards', cardIds: getSelectedCardIds(), direction: 'vertical' }, actionContext);
-  };
-
-
-  const handleGenerateDemo = () => {
-    executeAction({ type: 'generate_demo' }, actionContext);
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2086,7 +2205,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
       </div>
 
       {/* Workspace Wrapper for Fixed UIs */}
-      <div className="flex-1 relative flex flex-col overflow-hidden">
+      <div className={`flex-1 min-h-0 relative flex overflow-hidden ${chatDock === 'bottom' ? 'flex-col' : 'flex-row'}`}>
         {/* Super Todo Board UI Overlay */}
         <AnimatePresence>
           {isTodoMatrixOpen && (
@@ -2144,19 +2263,6 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                   智能对话
                 </div>
               </div>
-              <div className="w-6 h-px my-1.5" style={{ backgroundColor: 'var(--color-toolbar-border)' }} />
-              <div className="group relative">
-                <button
-                  onClick={handleGenerateDemo}
-                  className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors duration-150 text-purple-500 hover:bg-th-surface2 hover:shadow-sm"
-                  title="生成演示页面"
-                >
-                  <Palette size={18} />
-                </button>
-                <div className="absolute left-[calc(100%+16px)] top-1/2 -translate-y-1/2 bg-th-surface border border-th text-th text-xs px-3 py-1.5 rounded-md whitespace-nowrap opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity shadow-lg z-50">
-                  生成演示页面
-                </div>
-              </div>
             </div>
 
             {/* Ghost drag line and card overlay */}
@@ -2185,24 +2291,24 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                     style={{ originX: 0.5, originY: 0.5 }}
                     transition={{ duration: 0.15 }}
                   >
-                  <ItemCard
-                    item={{
-                      id: 'ghost',
-                      type: ghostDrag.type || 'todo',
-                      label: ghostDrag.type === 'mindmap' ? '中心主题' : '',
-                      value: '',
-                      x: 0,
-                      y: 0,
-                      isNew: true,
-                      width: getDefaultCardSize(ghostDrag.type || 'todo').w,
-                      height: getDefaultCardSize(ghostDrag.type || 'todo').h
-                    }}
-                    onCopy={() => { }}
-                    onDelete={() => { }}
-                    onUpdate={() => { }}
-                    isGridView={false}
-                    isCanvasView={true}
-                  />
+                    <ItemCard
+                      item={{
+                        id: 'ghost',
+                        type: ghostDrag.type || 'todo',
+                        label: ghostDrag.type === 'mindmap' ? '中心主题' : '',
+                        value: '',
+                        x: 0,
+                        y: 0,
+                        isNew: true,
+                        width: getDefaultCardSize(ghostDrag.type || 'todo').w,
+                        height: getDefaultCardSize(ghostDrag.type || 'todo').h
+                      }}
+                      onCopy={() => { }}
+                      onDelete={() => { }}
+                      onUpdate={() => { }}
+                      isGridView={false}
+                      isCanvasView={true}
+                    />
                   </motion.div>
                 </div>
               </>
@@ -2252,7 +2358,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
 
         {/* Content Area */}
         <div
-          className={`flex-1 relative ${viewMode === 'canvas' ? 'overflow-hidden custom-scrollbar-mac' : 'overflow-y-auto p-6 custom-scrollbar-mac'}`}
+          className={`min-w-0 min-h-0 flex-1 relative ${viewMode === 'canvas' ? 'overflow-hidden custom-scrollbar-mac' : 'overflow-y-auto p-6 custom-scrollbar-mac'}`}
           ref={outerScrollRef}
           data-viewport-panning={isViewportPanning ? 'true' : 'false'}
           onPointerDown={(e) => {
@@ -2307,6 +2413,22 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                 {/* SVG Connection Lines */}
                 <ConnectionLines items={group.items} />
 
+                {/* 碰撞高亮线 */}
+                {snapGuides.length > 0 && (
+                  <svg className="absolute left-0 top-0" style={{ width: CANVAS_SIZE, height: CANVAS_SIZE, zIndex: 999, pointerEvents: 'none' }}>
+                    {snapGuides.map((g, i) => (
+                      <line
+                        key={i}
+                        x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2}
+                        stroke="#3b82f6"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        style={{ filter: 'drop-shadow(0 0 6px #3b82f6) drop-shadow(0 0 12px #3b82f680)' }}
+                      />
+                    ))}
+                  </svg>
+                )}
+
 
                 <div
                   ref={selectionBoxElRef}
@@ -2333,7 +2455,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                     }
                   });
                   if (minX === Infinity) return null;
-                  
+
                   return (
                     <div
                       className="absolute pointer-events-none"
@@ -2450,18 +2572,18 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                         const idsToTrack = isSelected && selectedIdsRef.current.size > 1
                           ? Array.from(selectedIdsRef.current)
                           : [item.id];
-                          
+
                         // Find all descendants of tracked nodes so they are updated together
                         const allTrackedIds = new Set(idsToTrack);
                         let addedNew = true;
-                        while(addedNew) {
-                            addedNew = false;
-                            group.items.forEach(i => {
-                                if (i.parentId && allTrackedIds.has(i.parentId) && !allTrackedIds.has(i.id)) {
-                                    allTrackedIds.add(i.id);
-                                    addedNew = true;
-                                }
-                            });
+                        while (addedNew) {
+                          addedNew = false;
+                          group.items.forEach(i => {
+                            if (i.parentId && allTrackedIds.has(i.parentId) && !allTrackedIds.has(i.id)) {
+                              allTrackedIds.add(i.id);
+                              addedNew = true;
+                            }
+                          });
                         }
 
                         const origins: Record<string, { x: number, y: number }> = {};
@@ -2476,6 +2598,7 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                       onDeleteItem={onDeleteItem}
                       onUpdateMultiple={handleUpdateMultipleItems}
                       allItems={group.items}
+                      selectedIds={selectedIds}
                       onSetGuides={setGuidesManually}
                       canvasScale={canvasScale}
                       snapMode={snapMode}
@@ -2509,45 +2632,156 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
           )}
         </div>
 
-        {/* ===== AI 智能对话栏 (底部悬浮) ===== */}
+        {/* ===== AI 智能对话栏 (右侧竖栏) ===== */}
         <AnimatePresence>
-          {isChatOpen && viewMode === 'canvas' && (
+          {isChatOpen && (
             <motion.div
-              initial={{ y: 80, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 80, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-              className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 w-full max-w-2xl px-4"
+              layout
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+              className="relative z-40 flex shrink-0 flex-col"
+              style={{
+                order: chatDock === 'left' ? -1 : 2,
+                width: chatDock === 'bottom' ? '100%' : chatPaneSize.width,
+                height: chatDock === 'bottom' ? chatPaneSize.height : '100%',
+              }}
             >
               <div
-                className="rounded-2xl border shadow-2xl backdrop-blur-xl overflow-hidden"
+                className={`absolute z-50 ${chatDock === 'bottom'
+                  ? 'left-0 right-0 top-0 h-1.5 cursor-row-resize'
+                  : chatDock === 'left'
+                    ? 'right-0 top-0 bottom-0 w-1.5 cursor-col-resize'
+                    : 'left-0 top-0 bottom-0 w-1.5 cursor-col-resize'
+                  }`}
+                onPointerDown={handleChatPaneResize}
+                title="调整面板大小"
+              />
+              <div
+                className={`flex flex-col h-full backdrop-blur-xl ${chatDock === 'bottom' ? 'border-t' : chatDock === 'left' ? 'border-r' : 'border-l'}`}
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--color-surface) 85%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--color-surface) 92%, transparent)',
                   borderColor: 'var(--color-border)',
-                  boxShadow: '0 8px 32px rgba(0,0,0,0.25), 0 0 0 1px rgba(255,255,255,0.05) inset'
+                  boxShadow: chatDock === 'bottom' ? '0 -4px 24px rgba(0,0,0,0.15)' : chatDock === 'left' ? '4px 0 24px rgba(0,0,0,0.15)' : '-4px 0 24px rgba(0,0,0,0.15)'
                 }}
               >
-                {/* 消息区域 */}
-                {chatMessages.length > 0 && (
-                  <div className="max-h-[200px] overflow-y-auto custom-scrollbar px-4 pt-3 pb-2 space-y-2">
-                    {chatMessages.slice(-8).map((msg, i) => (
-                      <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                        <div
-                          className={`max-w-[80%] px-3 py-1.5 rounded-xl text-sm ${msg.role === 'user'
-                            ? 'bg-primary text-white rounded-br-md'
-                            : 'bg-th-surface2 text-th rounded-bl-md'
-                            }`}
-                        >
-                          {msg.text}
-                        </div>
-                      </div>
-                    ))}
+                {/* 面板顶栏 */}
+                <div
+                  className="group flex items-center justify-between px-4 py-3 border-b select-none cursor-move transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                  style={{ borderColor: 'var(--color-border)' }}
+                  onPointerDown={handleChatPaneDrag}
+                  title="按住此处拖动以停靠面板"
+                >
+                  <div className="flex items-center gap-2">
+                    <GripHorizontal size={15} className="opacity-40 group-hover:opacity-100 transition-opacity" style={{ color: 'var(--color-text-muted)' }} />
+                    <Sparkles size={16} className="text-primary" />
+                    <span className="text-[13px] font-semibold" style={{ color: 'var(--color-text)' }}>智能助手</span>
                   </div>
-                )}
+                  <div className="flex items-center gap-1">
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setChatDockAndFocus('left')}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${chatDock === 'left' ? 'bg-primary/10 text-primary' : 'hover:bg-th-surface2'}`}
+                      style={chatDock === 'left' ? undefined : { color: 'var(--color-text-muted)' }}
+                      title="停靠到左侧"
+                    >
+                      <PanelLeft size={14} />
+                    </button>
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setChatDockAndFocus('bottom')}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${chatDock === 'bottom' ? 'bg-primary/10 text-primary' : 'hover:bg-th-surface2'}`}
+                      style={chatDock === 'bottom' ? undefined : { color: 'var(--color-text-muted)' }}
+                      title="停靠到底部"
+                    >
+                      <PanelBottom size={14} />
+                    </button>
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setChatDockAndFocus('right')}
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${chatDock === 'right' ? 'bg-primary/10 text-primary' : 'hover:bg-th-surface2'}`}
+                      style={chatDock === 'right' ? undefined : { color: 'var(--color-text-muted)' }}
+                      title="停靠到右侧"
+                    >
+                      <PanelRight size={14} />
+                    </button>
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setShowAiSettings(true)}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-th-surface2 transition-colors"
+                      style={{ color: 'var(--color-text-muted)' }}
+                      title="AI 设置"
+                    >
+                      <Settings2 size={14} />
+                    </button>
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setIsChatOpen(false)}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-th-surface2 transition-colors"
+                      style={{ color: 'var(--color-text-muted)' }}
+                      title="关闭"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
 
-                {/* 输入区域 */}
-                <div className="flex items-end gap-3 p-3">
-                  <div className="flex-1 relative">
+                {/* 模型选择栏 */}
+                <div className="px-4 py-2 border-b flex items-center gap-2" style={{ borderColor: 'var(--color-border)' }}>
+                  {loadAIConfig().enabled && cachedModels.length > 0 ? (
+                    <select
+                      value={loadAIConfig().model}
+                      onChange={(e) => {
+                        const cfg = loadAIConfig();
+                        saveAIConfig({ ...cfg, model: e.target.value });
+                        setChatMessages(prev => [...prev, { role: 'system', text: `🔄 已切换模型: ${e.target.value}` }]);
+                      }}
+                      className="flex-1 text-[12px] bg-transparent border rounded-lg px-2.5 py-1.5 outline-none cursor-pointer"
+                      style={{ color: 'var(--color-text)', borderColor: 'var(--color-card-border)', backgroundColor: 'var(--color-input-bg)' }}
+                      title="切换 AI 模型"
+                    >
+                      {cachedModels.map(m => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-[11px] flex-1" style={{ color: 'var(--color-text-muted)' }}>
+                      {loadAIConfig().enabled ? `模型: ${loadAIConfig().model || '未选择'}` : '未配置 AI — 点击设置'}
+                    </span>
+                  )}
+                </div>
+
+                {/* 消息区域（可滚动，占满剩余空间） */}
+                <div className="flex-1 overflow-y-auto custom-scrollbar px-4 py-3 space-y-3">
+                  {chatMessages.length === 0 && (
+                    <div className="flex flex-col items-center justify-center h-full text-center px-6 gap-3 opacity-50">
+                      <Sparkles size={32} className="text-primary/30" />
+                      <p className="text-[13px]" style={{ color: 'var(--color-text-muted)' }}>
+                        输入任何内容，AI 将自动整理到画板
+                      </p>
+                      <p className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
+                        支持自然语言 · JSON · .env · 链接
+                      </p>
+                    </div>
+                  )}
+                  {chatMessages.map((msg, i) => (
+                    <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                      <div
+                        className={`max-w-[85%] px-3 py-2 rounded-xl text-[13px] leading-relaxed ${msg.role === 'user'
+                          ? 'bg-primary text-white rounded-br-md'
+                          : 'bg-th-surface2 text-th rounded-bl-md'
+                          }`}
+                      >
+                        {msg.text}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 输入区域（底部固定） */}
+                <div className="border-t p-3" style={{ borderColor: 'var(--color-border)' }}>
+                  <div className="flex items-end gap-2 rounded-xl border px-3 py-2" style={{ borderColor: 'var(--color-card-border)', backgroundColor: 'var(--color-input-bg)' }}>
                     <textarea
                       ref={chatInputRef}
                       value={chatInput}
@@ -2558,56 +2792,22 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
                           handleChatSubmit();
                         }
                       }}
-                      placeholder="输入任何内容… 自动整理到画布（支持 JSON / .env / 自然语言）"
+                      placeholder="输入指令或粘贴内容…"
                       rows={1}
-                      className="w-full bg-transparent text-sm resize-none focus:outline-none placeholder:text-th-muted/50"
-                      style={{ color: 'var(--color-text)', maxHeight: '120px' }}
+                      className="flex-1 bg-transparent text-[13px] resize-none focus:outline-none placeholder:text-th-muted/50"
+                      style={{ color: 'var(--color-text)', maxHeight: '100px' }}
                     />
+                    <button
+                      onClick={handleChatSubmit}
+                      disabled={!chatInput.trim() || isAiThinking}
+                      className="flex-shrink-0 w-8 h-8 rounded-lg flex items-center justify-center bg-primary text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-blue-600 transition-all"
+                    >
+                      {isAiThinking ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                    </button>
                   </div>
-                  <button
-                    onClick={handleChatSubmit}
-                    disabled={!chatInput.trim() || isAiThinking}
-                    className="flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center bg-primary text-white disabled:opacity-30 disabled:cursor-not-allowed hover:bg-blue-600 transition-all shadow-md"
-                  >
-                    {isAiThinking ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-                  </button>
-                </div>
-
-                {/* 底部提示 + 模型选择 + AI 设置按钮 */}
-                <div className="px-4 pb-2 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Sparkles size={12} className="text-primary/50" />
-                    {loadAIConfig().enabled && cachedModels.length > 0 ? (
-                      <select
-                        value={loadAIConfig().model}
-                        onChange={(e) => {
-                          const cfg = loadAIConfig();
-                          saveAIConfig({ ...cfg, model: e.target.value });
-                          setChatMessages(prev => [...prev, { role: 'system', text: `🔄 已切换模型: ${e.target.value}` }]);
-                        }}
-                        className="text-[11px] bg-transparent border rounded px-1.5 py-0.5 outline-none cursor-pointer max-w-[180px]"
-                        style={{ color: 'var(--color-text-muted)', borderColor: 'var(--color-card-border)' }}
-                        title="切换 AI 模型"
-                      >
-                        {cachedModels.map(m => (
-                          <option key={m} value={m}>{m}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
-                        {loadAIConfig().enabled ? `AI 模式 · ${loadAIConfig().model || '未选择模型'}` : 'Enter 发送 · Shift+Enter 换行'}
-                      </span>
-                    )}
+                  <div className="flex items-center justify-between mt-1.5 px-1">
+                    <span className="text-[10px]" style={{ color: 'var(--color-text-muted)' }}>Enter 发送 · Shift+Enter 换行</span>
                   </div>
-                  <button
-                    onClick={() => setShowAiSettings(true)}
-                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] hover:bg-th-surface2 transition-colors"
-                    style={{ color: 'var(--color-text-muted)' }}
-                    title="AI 设置"
-                  >
-                    <Settings2 size={12} />
-                    AI 设置
-                  </button>
                 </div>
               </div>
             </motion.div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Project, ProjectGroup } from '../types';
 import { DynamicIcon } from './Icons';
 import { ThemeSwitcher } from './ThemeSwitcher';
@@ -35,6 +35,20 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [deleteConfirm, setDeleteConfirm] = useState<{type: 'project' | 'group', projId: string, groupId?: string, name: string} | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    type: 'project' | 'group';
+    projId: string;
+    groupId?: string;
+    name: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const handleGlobalClick = () => setContextMenu(null);
+    window.addEventListener('click', handleGlobalClick);
+    return () => window.removeEventListener('click', handleGlobalClick);
+  }, []);
 
   const handleAdd = () => {
     onAddProject('未命名新项目');
@@ -67,26 +81,26 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
         )}
 
         {projects.map((proj) => {
-          // Default expand active project
-          const isExpanded = expanded[proj.id] !== undefined ? expanded[proj.id] : (activeProjectId === proj.id);
+          // Default to expanded if not explicitly collapsed by the user
+          const isExpanded = expanded[proj.id] !== false;
           const isProjActive = activeProjectId === proj.id && !activeGroupId;
 
           return (
           <div key={proj.id} className="flex flex-col">
               {/* Project Row */}
               <div
-                className={`group flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-all`}
+                className={`group flex items-center justify-between px-2.5 py-2 mb-1 rounded-md cursor-pointer transition-all hover:bg-[var(--color-surface)]`}
                 style={{
-                  backgroundColor: isProjActive ? 'var(--color-surface)' : 'transparent',
+                  backgroundColor: isProjActive ? 'var(--color-surface)' : '',
                   color: isProjActive ? 'var(--color-text)' : 'var(--color-text-muted)',
                 }}
                 onClick={() => {
-                    if (isProjActive) {
-                        setEditingId(proj.id);
-                    } else {
-                        onSelectProject(proj.id);
-                        setExpanded(prev => ({ ...prev, [proj.id]: true })); // Auto expand when clicking project
-                    }
+                    onSelectProject(proj.id);
+                    setExpanded(prev => ({ ...prev, [proj.id]: true })); // Auto expand when clicking project
+                }}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    setContextMenu({ x: e.clientX, y: e.clientY, type: 'project', projId: proj.id, name: proj.name });
                 }}
               >
                 <div className="flex items-center gap-1.5 overflow-hidden flex-1">
@@ -116,7 +130,7 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
                           onClick={e => e.stopPropagation()}
                       />
                   ) : (
-                      <span className="text-[13px] font-medium truncate leading-normal" title={proj.name}>{proj.name}</span>
+                      <span className="text-[14px] font-bold tracking-wide truncate leading-normal" title={proj.name}>{proj.name}</span>
                   )}
                 </div>
                 
@@ -149,7 +163,7 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
 
               {/* Groups (Children) */}
               {isExpanded && (
-                <div className="flex flex-col relative mt-0.5 mb-1 pl-8 before:absolute before:left-[26px] before:top-0 before:bottom-[10px] before:w-px before:bg-white/10">
+                <div className="flex flex-col relative mt-1 mb-3 pl-8 before:absolute before:left-[22px] before:top-1 before:bottom-3 before:w-px before:bg-[var(--color-border)]">
                   {proj.groups.length === 0 && (
                       <div className="pl-2 py-1 text-[11px] italic" style={{ color: 'var(--color-text-muted)' }}>
                           空分组...
@@ -160,18 +174,19 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
                      return (
                       <div
                         key={group.id}
-                        className={`group/grp relative flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-all`}
+                        className={`group/grp relative flex items-center justify-between px-2.5 py-1.5 mt-0.5 rounded-md cursor-pointer transition-all hover:bg-[var(--color-surface)]`}
                         style={{
-                          backgroundColor: isGrpActive ? 'color-mix(in srgb, var(--color-primary) 15%, transparent)' : 'transparent',
-                          color: isGrpActive ? 'var(--color-primary)' : 'opacity-80',
+                          backgroundColor: isGrpActive ? 'color-mix(in srgb, var(--color-primary) 15%, transparent)' : '',
+                          color: isGrpActive ? 'var(--color-primary)' : 'var(--color-text-muted)',
                         }}
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (isGrpActive) {
-                                setEditingGroupId(group.id);
-                            } else {
-                                onSelectGroup(proj.id, group.id);
-                            }
+                            onSelectGroup(proj.id, group.id);
+                        }}
+                        onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setContextMenu({ x: e.clientX, y: e.clientY, type: 'group', projId: proj.id, groupId: group.id, name: group.name });
                         }}
                       >
                          <div className="flex items-center gap-2 overflow-hidden flex-1">
@@ -198,7 +213,7 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
                                   onClick={e => e.stopPropagation()}
                               />
                           ) : (
-                              <span className="text-[13px] font-medium truncate leading-normal" style={!isGrpActive ? { color: 'var(--color-text-muted)'} : undefined} title={group.name}>{group.name}</span>
+                              <span className="text-[13px] truncate leading-normal font-normal" style={!isGrpActive ? { color: 'var(--color-text-muted)'} : { fontWeight: 500 }} title={group.name}>{group.name}</span>
                           )}
                         </div>
 
@@ -231,6 +246,41 @@ export const SidebarProjects: React.FC<SidebarProjectsProps> = ({
             <span>本地存储模式 (LocalStorage)</span>
          </div>
       </div>
+
+      {contextMenu && (
+        <div 
+          className="fixed z-50 min-w-[120px] rounded-lg shadow-xl py-1.5 text-[13px] border flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+          style={{ top: contextMenu.y, left: contextMenu.x, backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)', color: 'var(--color-text)' }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            className="w-full text-left px-3.5 py-1.5 hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (contextMenu.type === 'project') setEditingId(contextMenu.projId);
+              else setEditingGroupId(contextMenu.groupId!);
+              setContextMenu(null);
+            }}
+          >
+            重命名
+          </button>
+          <button
+            className="w-full text-left px-3.5 py-1.5 hover:bg-red-500/10 text-red-500 transition-colors"
+            onClick={(e) => {
+              e.stopPropagation();
+              setDeleteConfirm({
+                type: contextMenu.type,
+                projId: contextMenu.projId,
+                groupId: contextMenu.groupId,
+                name: contextMenu.name
+              });
+              setContextMenu(null);
+            }}
+          >
+            删除
+          </button>
+        </div>
+      )}
 
       {deleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-md p-4 animate-in fade-in duration-200">

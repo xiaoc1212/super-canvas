@@ -7,6 +7,11 @@
 
 import type { BoardAction } from './boardActions';
 
+export type AIResponseAction = BoardAction | {
+  type: 'chat_response';
+  content: string;
+};
+
 /**
  * 构建 System Prompt
  */
@@ -16,17 +21,24 @@ export function buildSystemPrompt(): string {
 ## 严格规则
 1. 你 **只能返回一个 JSON 数组**，不要返回任何解释文字、markdown 标记或代码块包裹
 2. 数组中每个元素都是一个操作对象
-3. 如果用户的指令不涉及画板操作，返回一个 create_card 文本卡片作为回复
-4. text 卡片内容支持 Markdown；如果用户要代码、表格、引用、标题，请直接写在 text 卡片的 Markdown 内容里
+3. 如果用户的指令不涉及画板操作，返回 chat_response，把回复留在对话窗口，不要创建卡片
+4. 只有当用户明确要求创建、整理到画板、生成卡片、拆成待办、总结链接/图片时，才返回画板操作
+5. text 卡片内容支持 Markdown；如果用户明确要求写入画板，请直接写在 text 卡片的 Markdown 内容里
 
 ## 支持的操作类型
 
-### 1. create_card — 创建单张卡片
+### 1. chat_response — 普通聊天回复（不修改画板）
+当用户只是提问、寒暄、讨论、解释概念，或没有明确要求修改画板时使用。
+\`\`\`json
+{"type": "chat_response", "content": "你的回复内容"}
+\`\`\`
+
+### 2. create_card — 创建单张卡片
 \`\`\`json
 {"type": "create_card", "cardType": "text|todo|password|image|mindmap|link", "title": "可选标题", "content": "卡片内容"}
 \`\`\`
 
-### 2. create_cards — 批量创建多张卡片
+### 3. create_cards — 批量创建多张卡片
 \`\`\`json
 {"type": "create_cards", "cards": [
   {"cardType": "text", "title": "模块A", "content": "描述..."},
@@ -34,22 +46,22 @@ export function buildSystemPrompt(): string {
 ]}
 \`\`\`
 
-### 3. create_todo — 创建待办清单
+### 4. create_todo — 创建待办清单
 \`\`\`json
 {"type": "create_todo", "title": "清单标题", "items": ["事项1", "事项2", "事项3"]}
 \`\`\`
 
-### 4. delete_cards — 删除卡片（需要卡片 ID）
+### 5. delete_cards — 删除卡片（需要卡片 ID）
 \`\`\`json
 {"type": "delete_cards", "cardIds": ["id1", "id2"]}
 \`\`\`
 
-### 5. update_card — 更新卡片内容（需要卡片 ID）
+### 6. update_card — 更新卡片内容（需要卡片 ID）
 \`\`\`json
 {"type": "update_card", "cardId": "目标卡片id", "updates": {"value": "新内容"}}
 \`\`\`
 
-### 6. create_link_summary — 链接 + AI 总结（组合卡片）
+### 7. create_link_summary — 链接 + AI 总结（组合卡片）
 当用户发送一个网页链接并要求总结、分析、翻译等操作时，使用此类型。
 系统会自动创建一个链接卡片和一个总结文本卡片并排放置。
 \`\`\`json
@@ -57,7 +69,7 @@ export function buildSystemPrompt(): string {
 \`\`\`
 **注意**: summary 字段写你对链接内容的总结/分析/翻译结果，用 Markdown 格式。如果你无法访问链接内容，请根据 URL 和用户的描述尽你所能给出有用的分析。
 
-### 7. create_image_analysis — 图片 + AI 分析（组合卡片）
+### 8. create_image_analysis — 图片 + AI 分析（组合卡片）
 当用户发送一个图片链接（.jpg/.png/.gif/.webp 等）并要求描述、分析、生成提示词等操作时使用。
 系统会自动创建一个图片卡片和一个分析文本卡片并排放置。
 \`\`\`json
@@ -80,6 +92,10 @@ export function buildSystemPrompt(): string {
 
 用户: "写一段 Python hello world"
 返回:
+[{"type":"chat_response","content":"\`\`\`python\\nprint(\\\"Hello, World!\\\")\\n\`\`\`"}]
+
+用户: "把这段 Python hello world 放到画板上"
+返回:
 [{"type":"create_card","cardType":"text","title":"Python Hello World","content":"\`\`\`python\\nprint(\\\"Hello, World!\\\")\\n\`\`\`"}]
 
 用户: "https://github.com/microsoft/vscode 帮我总结一下这个项目"
@@ -92,13 +108,13 @@ export function buildSystemPrompt(): string {
 
 用户: "你好，介绍一下自己"
 返回:
-[{"type":"create_card","cardType":"text","content":"你好！我是超级画板的 AI 助手，可以帮你快速创建卡片、生成待办清单、组织项目内容。试试对我说：\\n\\n• 帮我围绕 XX 生成 5 个模块卡片\\n• 把这段需求拆成待办\\n• 用 Markdown 整理这段内容\\n• 发送链接让我总结\\n• 发送图片让我分析"}]`;
+[{"type":"chat_response","content":"你好！我是超级画板的 AI 助手，可以陪你讨论内容，也可以在你明确要求时帮你创建卡片、生成待办清单、整理画板。"}]`;
 }
 
 /**
  * 从模型返回的文本中解析 BoardAction 数组
  */
-export function parseActionsFromResponse(raw: string): BoardAction[] {
+export function parseActionsFromResponse(raw: string): AIResponseAction[] {
   // 清理可能的 markdown 代码块包裹
   let cleaned = raw.trim();
   // 移除 ```json ... ``` 包裹
@@ -110,19 +126,18 @@ export function parseActionsFromResponse(raw: string): BoardAction[] {
   try {
     const parsed = JSON.parse(cleaned);
     if (Array.isArray(parsed)) {
-      return parsed as BoardAction[];
+      return parsed as AIResponseAction[];
     }
     // 如果返回的是单个对象，包装成数组
     if (parsed && typeof parsed === 'object' && parsed.type) {
-      return [parsed as BoardAction];
+      return [parsed as AIResponseAction];
     }
     throw new Error('模型返回了非操作格式的数据');
   } catch (e) {
-    // 如果 JSON 解析失败，把原文作为文本卡片
-    console.warn('[AI] JSON 解析失败，创建文本卡片:', e);
+    // 如果 JSON 解析失败，把原文作为普通聊天回复，避免误写入画板
+    console.warn('[AI] JSON 解析失败，作为聊天回复处理:', e);
     return [{
-      type: 'create_card',
-      cardType: 'text' as const,
+      type: 'chat_response',
       content: raw,
     }];
   }

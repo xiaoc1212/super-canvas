@@ -10,7 +10,6 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import TiptapLink from '@tiptap/extension-link';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -18,9 +17,24 @@ import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { common, createLowlight } from 'lowlight';
 import { Markdown } from 'tiptap-markdown';
 import { playThock } from '../utils/audio';
-import { CARD_FRAME_MARGIN, getCanvasCardShellSize, getMindmapNodeSize, snapToGrid } from '../boardLayout';
+import {
+    CARD_COLLISION_GAP,
+    CARD_FRAME_MARGIN,
+    CARD_FRAME_MARGIN_TOTAL,
+    GRID_STEP,
+    getCanvasCardShellSize,
+    getDefaultCardSize,
+    getMindmapNodeSize,
+    getRectsBounds,
+    rectsOverlapWithGap,
+    resolveCardMovement,
+    snapToGrid,
+    type Rect,
+    type SnapGuide,
+} from '../boardLayout';
 
 const CANVAS_SIZE = 6400;
+const CANVAS_EDGE_PADDING = 200;
 
 // ===== 共享卡片样式常量 =====
 // 所有卡片类型（包括思维导图节点）统一引用这些值，
@@ -112,12 +126,12 @@ const TiptapTextEditor = ({ value, onChange, onBlur, isCanvasView, isGridView, i
         extensions: [
             StarterKit.configure({
                 codeBlock: false, // 禁用默认代码块，使用 CodeBlockLowlight 替代
+                link: false, // tiptap-markdown 已提供 link 标记，避免重复注册
             }),
             CodeBlockLowlight.configure({
                 lowlight,
                 defaultLanguage: 'plaintext',
             }),
-            TiptapLink.configure({ openOnClick: false }),
             TaskList,
             TaskItem.configure({ nested: true }),
             Placeholder.configure({ placeholder: '点击输入内容...' }),
@@ -1102,17 +1116,117 @@ export const ItemCard = React.memo(ItemCardInner, (prev, next) => {
     );
 });
 
-const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, onAddSibling, group, hasMultipleSelection, onUpdateMultiple, handleCopy, onDeleteItem, canvasScale = 1, onDragStart, allItems, snapMode, editRequestToken }: any) => {
+interface DragLayoutContext {
+    trackedIds: string[];
+    originBounds: Rect;
+    otherRects: Rect[];
+    minDx: number;
+    maxDx: number;
+    minDy: number;
+    maxDy: number;
+    lastBounds: Rect;
+}
+
+function clampValue(value: number, min: number, max: number): number {
+    if (max < min) return min;
+    return Math.max(min, Math.min(max, value));
+}
+
+function dispatchSnapGuides(guides: SnapGuide[]) {
+    window.dispatchEvent(new CustomEvent('snap-guides', { detail: guides }));
+}
+
+const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, onAddSibling, group, hasMultipleSelection, onUpdateMultiple, handleCopy, onDeleteItem, canvasScale = 1, onDragStart, allItems, selectedIds, snapMode, editRequestToken }: any) => {
     const x = useMotionValue(item.x || 0);
     const y = useMotionValue(item.y || 0);
     const isDraggingRef = useRef(false);
     const dragStartRef = useRef<{ mx: number; my: number; ix: number; iy: number } | null>(null);
+    const dragLayoutRef = useRef<DragLayoutContext | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [isResizing, setIsResizing] = useState(false);
     const [dropRipples, setDropRipples] = useState<{ id: number }[]>([]);
     const containerRef = useRef<HTMLDivElement>(null);
     const baseXRef = useRef(item.x || 0);
     const baseYRef = useRef(item.y || 0);
+
+    const getMeasuredItemRect = useCallback((card: Card): Rect => {
+        const fallbackSize = card.type === 'mindmap' ? getMindmapNodeSize(card) : getDefaultCardSize(card.type);
+        let width = card.width || fallbackSize.w;
+        let height = card.height || fallbackSize.h;
+        const el = document.querySelector(`[data-item-id="${card.id}"]`) as HTMLElement | null;
+
+        if (el) {
+            if (!card.width) {
+                width = Math.max(fallbackSize.w, Math.ceil(el.offsetWidth + CARD_FRAME_MARGIN_TOTAL));
+                if (snapMode) width = snapToGrid(width, GRID_STEP);
+            }
+            if (!card.height) {
+                height = Math.max(fallbackSize.h, Math.ceil(el.offsetHeight + CARD_FRAME_MARGIN_TOTAL));
+                if (snapMode) height = snapToGrid(height, GRID_STEP);
+            }
+        }
+
+        return {
+            id: card.id,
+            x: card.x || 0,
+            y: card.y || 0,
+            w: width,
+            h: height,
+        };
+    }, [snapMode]);
+
+    const collectTrackedIds = useCallback(() => {
+        const sourceIds = isSelected && selectedIds instanceof Set && selectedIds.size > 1
+            ? Array.from(selectedIds) as string[]
+            : [item.id];
+        const trackedIds = new Set<string>(sourceIds);
+
+        if (allItems) {
+            let addedNew = true;
+            while (addedNew) {
+                addedNew = false;
+                allItems.forEach((candidate: Card) => {
+                    if (candidate.parentId && trackedIds.has(candidate.parentId) && !trackedIds.has(candidate.id)) {
+                        trackedIds.add(candidate.id);
+                        addedNew = true;
+                    }
+                });
+            }
+        }
+
+        return trackedIds;
+    }, [allItems, isSelected, item.id, selectedIds]);
+
+    const buildDragLayout = useCallback((): DragLayoutContext => {
+        const items: Card[] = allItems || [item];
+        const itemMap = new Map(items.map((candidate: Card) => [candidate.id, candidate]));
+        const trackedIdSet = collectTrackedIds();
+        const trackedRects = Array.from(trackedIdSet)
+            .map(id => itemMap.get(id))
+            .filter((candidate): candidate is Card => !!candidate)
+            .map(getMeasuredItemRect);
+
+        if (trackedRects.length === 0) {
+            trackedRects.push(getMeasuredItemRect(item));
+            trackedIdSet.add(item.id);
+        }
+
+        const originBounds = getRectsBounds(trackedRects);
+        const otherRects = items
+            .filter((candidate: Card) => !trackedIdSet.has(candidate.id))
+            .map(getMeasuredItemRect);
+
+        return {
+            trackedIds: Array.from(trackedIdSet),
+            originBounds,
+            otherRects,
+            minDx: -originBounds.x,
+            maxDx: CANVAS_SIZE - CANVAS_EDGE_PADDING - (originBounds.x + originBounds.w),
+            minDy: -originBounds.y,
+            maxDy: CANVAS_SIZE - CANVAS_EDGE_PADDING - (originBounds.y + originBounds.h),
+            lastBounds: { ...originBounds },
+        };
+    }, [allItems, collectTrackedIds, getMeasuredItemRect, item]);
 
     useEffect(() => {
         if (!isDraggingRef.current) {
@@ -1200,7 +1314,9 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
         e.nativeEvent.stopPropagation();
 
         isDraggingRef.current = false;
+        dragLayoutRef.current = null;
         dragStartRef.current = { mx: e.clientX, my: e.clientY, ix: x.get(), iy: y.get() };
+        dispatchSnapGuides([]);
         if (onDragStart) onDragStart();
         document.body.style.userSelect = 'none';
         playThock('down');
@@ -1215,54 +1331,64 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
                 if (Math.abs(ev.clientX - mx) > 3 || Math.abs(ev.clientY - my) > 3) {
                     isDraggingRef.current = true;
                     setIsDragging(true);
+                    dragLayoutRef.current = buildDragLayout();
                 } else return;
             }
 
-            let trackedIds = new Set([item.id]);
-            let boundsMinX = ix;
-            let boundsMinY = iy;
-            let boundsMaxX = ix;
-            let boundsMaxY = iy;
+            const layout = dragLayoutRef.current || buildDragLayout();
+            dragLayoutRef.current = layout;
 
-            if (allItems) {
-                let addedNew = true;
-                while (addedNew) {
-                    addedNew = false;
-                    allItems.forEach((i: any) => {
-                        if (i.parentId && trackedIds.has(i.parentId) && !trackedIds.has(i.id)) {
-                            trackedIds.add(i.id);
-                            if ((i.x || 0) < boundsMinX) boundsMinX = i.x || 0;
-                            if ((i.y || 0) < boundsMinY) boundsMinY = i.y || 0;
-                            if ((i.x || 0) > boundsMaxX) boundsMaxX = i.x || 0;
-                            if ((i.y || 0) > boundsMaxY) boundsMaxY = i.y || 0;
-                            addedNew = true;
-                        }
-                    });
-                }
-            }
-
-            const minAllowedX = ix - boundsMinX; 
-            const minAllowedY = iy - boundsMinY;
-            const maxAllowedX = CANVAS_SIZE - 200 - (boundsMaxX - ix);
-            const maxAllowedY = CANVAS_SIZE - 200 - (boundsMaxY - iy);
-
-            let newX = Math.max(minAllowedX, Math.min(maxAllowedX, ix + dx));
-            let newY = Math.max(minAllowedY, Math.min(maxAllowedY, iy + dy));
-
+            let desiredDx = dx;
+            let desiredDy = dy;
             if (snapMode) {
-                newX = snapToGrid(newX);
-                newY = snapToGrid(newY);
+                desiredDx = snapToGrid(ix + desiredDx) - ix;
+                desiredDy = snapToGrid(iy + desiredDy) - iy;
             }
+
+            desiredDx = clampValue(desiredDx, layout.minDx, layout.maxDx);
+            desiredDy = clampValue(desiredDy, layout.minDy, layout.maxDy);
+
+            const targetBounds: Rect = {
+                ...layout.originBounds,
+                x: layout.originBounds.x + desiredDx,
+                y: layout.originBounds.y + desiredDy,
+            };
+            const resolved = resolveCardMovement(targetBounds, layout.otherRects, {
+                gap: CARD_COLLISION_GAP,
+                previous: layout.lastBounds,
+            });
+
+            let finalDx = clampValue(resolved.x - layout.originBounds.x, layout.minDx, layout.maxDx);
+            let finalDy = clampValue(resolved.y - layout.originBounds.y, layout.minDy, layout.maxDy);
+            let finalBounds: Rect = {
+                ...layout.originBounds,
+                x: layout.originBounds.x + finalDx,
+                y: layout.originBounds.y + finalDy,
+            };
+            let guides = resolved.guides;
+
+            if (layout.otherRects.some(other => rectsOverlapWithGap(finalBounds, other, CARD_COLLISION_GAP))) {
+                finalDx = layout.lastBounds.x - layout.originBounds.x;
+                finalDy = layout.lastBounds.y - layout.originBounds.y;
+                finalBounds = { ...layout.lastBounds };
+                guides = [];
+            }
+
+            const newX = ix + finalDx;
+            const newY = iy + finalDy;
+
+            layout.lastBounds = finalBounds;
 
             x.set(newX);
             y.set(newY);
+            dispatchSnapGuides(guides);
 
             if (isDraggingRef.current) {
                 // Dispatch cards-drag unconditionally so descendants or multi-selected items can follow
                 const event = new CustomEvent('cards-drag', {
                     detail: {
                         sourceId: item.id,
-                        trackedIds: Array.from(trackedIds),
+                        trackedIds: layout.trackedIds,
                         dx: newX - dragStartRef.current.ix,
                         dy: newY - dragStartRef.current.iy
                     }
@@ -1275,6 +1401,7 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
             playThock('up');
+            dispatchSnapGuides([]);
 
             // 触发波纹反馈
             setDropRipples(prev => [...prev, { id: Date.now() }]);
@@ -1300,13 +1427,14 @@ const DraggableItemInner = ({ item, isSelected, onSelect, onUpdate, onAddChild, 
 
             isDraggingRef.current = false;
             dragStartRef.current = null;
+            dragLayoutRef.current = null;
             setIsDragging(false);
             document.body.style.userSelect = '';
         };
 
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
-    }, [item, isSelected, onSelect, x, y, canvasScale, hasMultipleSelection, onUpdate, onUpdateMultiple]);
+    }, [item, isSelected, onSelect, x, y, canvasScale, hasMultipleSelection, onUpdate, onUpdateMultiple, buildDragLayout, snapMode]);
 
     type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
@@ -1548,6 +1676,7 @@ export const DraggableItem = React.memo(DraggableItemInner, (prev, next) => {
         prev.canvasScale === next.canvasScale &&
         prev.snapMode === next.snapMode &&
         prev.hasMultipleSelection === next.hasMultipleSelection &&
+        prev.selectedIds === next.selectedIds &&
         prev.editRequestToken === next.editRequestToken &&
         prev.allItems === next.allItems &&
         prev.group === next.group

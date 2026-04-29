@@ -19,7 +19,6 @@ export type BoardAction =
   | { type: 'update_card'; cardId: string; updates: Partial<SecretItem> }
   | { type: 'align_cards'; cardIds: string[]; direction: 'left' | 'right' | 'top' | 'bottom' }
   | { type: 'arrange_cards'; cardIds: string[]; direction: 'horizontal' | 'vertical'; gap?: number }
-  | { type: 'generate_demo' }
   | { type: 'create_link_summary'; url: string; summary: string; title?: string; position?: { x: number; y: number } }
   | { type: 'create_image_analysis'; imageUrl: string; analysis: string; title?: string; position?: { x: number; y: number } }
   | { type: 'update_cards'; cardIds: string[]; updates: Partial<SecretItem> };
@@ -263,51 +262,7 @@ export function executeAction(action: BoardAction, ctx: BoardActionContext): Act
       return { success: true, message: `已${action.direction === 'horizontal' ? '横' : '竖'}排排列 ${items.length} 张卡片` };
     }
 
-    // ── 生成演示页面 ──
-    case 'generate_demo': {
-      const center = ctx.getViewportCenter();
-      const startX = snapToGrid(center.x - 500);
-      const startY = snapToGrid(center.y - 300);
 
-      const tText = getDefaultCardSize('text');
-      const tTodo = getDefaultCardSize('todo');
-      const tPwd = getDefaultCardSize('password');
-      const tImg = getDefaultCardSize('image');
-      const tMm = getDefaultCardSize('mindmap');
-
-      const gap = 40;
-      const r1Y = startY;
-      const r2Y = startY + Math.max(tText.h || 180, tTodo.h || 200) + gap;
-      const r3Y = r2Y + Math.max(tPwd.h || 140, tText.h || 240) + gap;
-
-      const rootId = crypto.randomUUID();
-      const child1Id = crypto.randomUUID();
-      const child2Id = crypto.randomUUID();
-
-      const demoItems: SecretItem[] = [
-        // 第一排：文本, 待办
-        { id: crypto.randomUUID(), label: '', value: '这是一段普通的文本记录，\n可以调整大小，自动适应内容。', type: 'text', x: startX, y: r1Y, width: tText.w, height: tText.h, isNew: false } as SecretItem,
-        { id: crypto.randomUUID(), label: '', value: '- [ ] 购买服务器\n- [x] 部署环境\n- [ ] 编写接口文档', type: 'todo', x: startX + tText.w + gap, y: r1Y, width: tTodo.w, height: tTodo.h, isNew: false } as SecretItem,
-        // 第二排：密码, Markdown 代码块
-        { id: crypto.randomUUID(), label: '数据库', value: 'root\n123456', type: 'password', x: startX, y: r2Y, width: tPwd.w, height: tPwd.h, isNew: false } as SecretItem,
-        { id: crypto.randomUUID(), label: 'Python 示例', value: '```python\ndef hello_world():\n    print(\"Hello, Canvas!\")\n```', type: 'text', x: startX + tPwd.w + gap, y: r2Y, width: tText.w, height: tText.h, isNew: false } as SecretItem,
-        // 第三排：图片
-        { id: crypto.randomUUID(), label: '', value: 'https://images.unsplash.com/photo-1707343843437-caacff5cfa74', type: 'image', x: startX, y: r3Y, width: tImg.w, height: tImg.h, isNew: false } as SecretItem,
-        // 思维导图
-        { id: rootId, label: '', value: '核心需求', type: 'mindmap', x: startX + tText.w + tTodo.w + gap * 2, y: r1Y, width: tMm.w, height: tMm.h, isNew: false } as SecretItem,
-        { id: child1Id, label: '', value: '模块A', type: 'mindmap', x: startX + tText.w + tTodo.w + gap * 2 + MINDMAP_NODE_SPACING_X, y: r1Y - 40, width: tMm.w, height: tMm.h, isNew: false, parentId: rootId } as SecretItem,
-        { id: child2Id, label: '', value: '模块B', type: 'mindmap', x: startX + tText.w + tTodo.w + gap * 2 + MINDMAP_NODE_SPACING_X, y: r1Y + 40, width: tMm.w, height: tMm.h, isNew: false, parentId: rootId } as SecretItem,
-      ];
-
-      // 逐个添加以保持与原代码一致的行为（思维导图需要顺序添加才能正确建立 parentId 引用）
-      demoItems.forEach(item => ctx.addItem(item));
-
-      return {
-        success: true,
-        message: `已生成演示页面（${demoItems.length} 张卡片）`,
-        createdIds: demoItems.map(i => i.id),
-      };
-    }
 
     // ── 链接 + 总结卡片（组合） ──
     case 'create_link_summary': {

@@ -6,8 +6,9 @@
  * - 远程地址通过 Vite proxy 转发，避免 CORS 问题
  */
 
-import { hasAIConnectionConfig, isApiKeyRequired, isLocalAIBaseUrl, loadAIConfig } from './aiConfig';
+import { hasAIConnectionConfig, isApiKeyRequired, isHermesProvider, isLocalAIBaseUrl, loadAIConfig } from './aiConfig';
 import { buildSystemPrompt, parseActionsFromResponse } from './aiPrompt';
+import type { AIResponseAction } from './aiPrompt';
 import { getBoardContextText } from './boardContext';
 import type { BoardAction } from './boardActions';
 import type { ProjectGroup } from '../types';
@@ -84,8 +85,8 @@ export async function callLLM(opts: LLMCallOptions): Promise<string> {
     systemPrompt,
     messages,
     temperature = 0.7,
-    maxTokens = 2048,
-    timeoutMs = 60000,
+    maxTokens = 4096,
+    timeoutMs = isHermesProvider(config) ? 120000 : 60000,
   } = opts;
 
   // 构造 OpenAI-compatible 请求
@@ -276,16 +277,61 @@ export interface AIAttachment {
   value: string;
 }
 
+/** 对话历史条目（从 UI 层传入） */
+export interface ChatHistoryEntry {
+  role: 'user' | 'system';
+  text: string;
+}
+
+/**
+ * 将 UI 层的 chatMessages 转换为 LLM API 格式的 messages，
+ * 过滤掉状态提示（思考中、错误等），只保留有意义的对话轮次。
+ * 限制最近 MAX_HISTORY_TURNS 轮以控制 token 用量。
+ */
+const MAX_HISTORY_TURNS = 20;
+
+function buildHistoryMessages(
+  history: ChatHistoryEntry[]
+): Array<{ role: string; content: string }> {
+  // 过滤掉系统状态消息（表情开头的临时提示），只保留实质内容
+  const meaningful = history.filter(msg => {
+    if (msg.role === 'system') {
+      // 保留 AI 执行结果摘要，过滤掉临时状态
+      const text = msg.text;
+      if (text.startsWith('🤔') || text.startsWith('🔗 检测到')) return false; // 思考中
+      if (text.startsWith('❌')) return false; // 错误
+      if (text.startsWith('⚠️')) return false; // 警告/降级
+      if (text.startsWith('🔄')) return false; // 模型切换
+      return true;
+    }
+    return true;
+  });
+
+  // 取最近 N 条
+  const recent = meaningful.slice(-MAX_HISTORY_TURNS);
+
+  return recent.map(msg => ({
+    role: msg.role === 'user' ? 'user' : 'assistant',
+    content: msg.text,
+  }));
+}
+
 export async function processAICommand(
   userInput: string,
   group: ProjectGroup,
   selectedIds?: Set<string>,
   attachments?: AIAttachment[],
-): Promise<BoardAction[]> {
+  chatHistory?: ChatHistoryEntry[],
+): Promise<AIResponseAction[]> {
   const boardContext = getBoardContextText(group, selectedIds);
   const systemPrompt = buildSystemPrompt();
 
-  // 构建用户消息，包含附件上下文
+  // 构建对话历史（如果有的话）
+  const historyMessages = chatHistory && chatHistory.length > 0
+    ? buildHistoryMessages(chatHistory)
+    : [];
+
+  // 构建当前用户消息，包含附件上下文
   let userMessage = '';
 
   if (boardContext) {
@@ -312,9 +358,18 @@ export async function processAICommand(
 
   userMessage += `用户指令: ${userInput}`;
 
+  // 组合：历史消息 + 当前消息
+  const allMessages = [
+    ...historyMessages,
+    { role: 'user', content: userMessage },
+  ];
+
+  const config = loadAIConfig();
   const raw = await callLLM({
     systemPrompt,
-    messages: [{ role: 'user', content: userMessage }],
+    messages: allMessages,
+    // Hermes Agent 有工具调用循环，给更长超时
+    timeoutMs: isHermesProvider(config) ? 120000 : 60000,
   });
 
   return parseActionsFromResponse(raw);

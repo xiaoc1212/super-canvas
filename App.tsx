@@ -131,10 +131,11 @@ export default function App() {
       id: crypto.randomUUID(),
       name,
       icon: 'Box', // Default icon
-      groups: []
+      groups: [{ id: crypto.randomUUID(), name: '默认分组', items: [] }]
     };
     setProjects(prev => [...prev, newProject]);
     setActiveProjectId(newProject.id);
+    setActiveGroupId(newProject.groups[0].id);
   };
 
   const deleteProject = (id: string) => {
