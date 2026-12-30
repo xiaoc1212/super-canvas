@@ -1,16 +1,12 @@
 /**
- * boardContext.ts — 画板状态查询
+ * boardContext.ts — 画板与目录树状态快照（无头 Harness 查询层）
  *
- * 提供画板当前状态的结构化快照，用于：
- * 1. AI 模型理解当前画板内容（上下文注入）
- * 2. 调试和日志记录
- * 3. 未来 MCP Server 的资源查询
+ * 提供工作区层级文件夹树与画板卡片的结构化只读快照，供外部 AI Harness / MCP / CLI 安全读取。
+ * 注意：password 类型卡片内容一律脱敏为 [REDACTED]，绝不向外暴露明文凭证。
  */
 
-import { ProjectGroup, SecretItem, ItemType } from '../types';
-import { getDefaultCardSize } from '../boardLayout';
-
-// ─── 快照类型 ───
+import type { Project, ProjectGroup, SecretItem, ItemType } from '../types.ts';
+import { getDefaultCardSize } from '../boardLayout.ts';
 
 export interface CardSnapshot {
   id: string;
@@ -20,19 +16,51 @@ export interface CardSnapshot {
   position: { x: number; y: number };
   size: { w: number; h: number };
   parentId?: string;
+  linkedGroupId?: string;
+  quadrant?: 1 | 2 | 3 | 4;
+  todoStatus?: 'todo' | 'doing' | 'done';
 }
 
 export interface BoardSnapshot {
   groupId: string;
   groupName: string;
+  parentId?: string;
   items: CardSnapshot[];
   stats: {
     totalCards: number;
     byType: Record<string, number>;
+    strokeCount: number;
+    shapeCount: number;
   };
 }
 
-// ─── 快照创建 ───
+export interface BoardTreeNode {
+  id: string;
+  name: string;
+  parentId?: string;
+  checked?: boolean;
+  cardCount: number;
+  children: BoardTreeNode[];
+}
+
+export interface WorkspaceSnapshot {
+  activeProjectId: string | null;
+  activeProjectName: string | null;
+  activeBoardId: string | null;
+  projects: Array<{
+    id: string;
+    name: string;
+    boards: BoardTreeNode[];
+  }>;
+  activeBoard: BoardSnapshot | null;
+}
+
+function redactContent(item: SecretItem): string {
+  if (item.type === 'password') {
+    return item.value ? '[REDACTED]' : '';
+  }
+  return item.value || '';
+}
 
 function itemToSnapshot(item: SecretItem): CardSnapshot {
   const dim = getDefaultCardSize(item.type);
@@ -40,14 +68,21 @@ function itemToSnapshot(item: SecretItem): CardSnapshot {
     id: item.id,
     type: item.type,
     title: item.label || '',
-    content: item.value || '',
+    content: redactContent(item),
     position: { x: item.x || 0, y: item.y || 0 },
     size: { w: item.width || dim.w, h: item.height || dim.h },
     parentId: item.parentId,
+    linkedGroupId: item.linkedGroupId,
+    quadrant: item.quadrant,
+    todoStatus: item.todoStatus,
   };
 }
 
-function computeStats(items: SecretItem[]): BoardSnapshot['stats'] {
+function computeStats(
+  items: SecretItem[],
+  strokeCount = 0,
+  shapeCount = 0
+): BoardSnapshot['stats'] {
   const byType: Record<string, number> = {};
   items.forEach(item => {
     byType[item.type] = (byType[item.type] || 0) + 1;
@@ -55,24 +90,21 @@ function computeStats(items: SecretItem[]): BoardSnapshot['stats'] {
   return {
     totalCards: items.length,
     byType,
+    strokeCount,
+    shapeCount,
   };
 }
 
-/**
- * 创建完整的画板快照
- */
 export function createBoardSnapshot(group: ProjectGroup): BoardSnapshot {
   return {
     groupId: group.id,
     groupName: group.name,
+    parentId: group.parentId,
     items: group.items.map(itemToSnapshot),
-    stats: computeStats(group.items),
+    stats: computeStats(group.items, group.strokes?.length ?? 0, group.shapes?.length ?? 0),
   };
 }
 
-/**
- * 仅对选中的卡片创建快照
- */
 export function getSelectedItemsSnapshot(
   group: ProjectGroup,
   selectedIds: Set<string>
@@ -81,23 +113,73 @@ export function getSelectedItemsSnapshot(
   return {
     groupId: group.id,
     groupName: group.name,
+    parentId: group.parentId,
     items: selectedItems.map(itemToSnapshot),
     stats: computeStats(selectedItems),
   };
 }
 
-/**
- * 生成简洁的文本描述，适合作为 AI prompt 的上下文
- */
+export function buildBoardTree(groups: ProjectGroup[]): BoardTreeNode[] {
+  const childrenMap = new Map<string, ProjectGroup[]>();
+  const roots: ProjectGroup[] = [];
+
+  groups.forEach(g => {
+    if (g.parentId) {
+      const arr = childrenMap.get(g.parentId) || [];
+      arr.push(g);
+      childrenMap.set(g.parentId, arr);
+    } else {
+      roots.push(g);
+    }
+  });
+
+  const toNode = (g: ProjectGroup): BoardTreeNode => ({
+    id: g.id,
+    name: g.name,
+    parentId: g.parentId,
+    checked: g.checked,
+    cardCount: g.items.length,
+    children: (childrenMap.get(g.id) || []).map(toNode),
+  });
+
+  return roots.map(toNode);
+}
+
+export function createWorkspaceSnapshot(
+  projects: Project[],
+  activeProjectId: string | null,
+  activeGroupId: string | null,
+  requestedGroupId?: string
+): WorkspaceSnapshot {
+  const activeProject = projects.find(p => p.id === activeProjectId) || projects[0] || null;
+  const targetId = requestedGroupId || activeGroupId;
+  const targetGroup = activeProject?.groups.find(g => g.id === targetId) || null;
+
+  return {
+    activeProjectId: activeProject?.id || null,
+    activeProjectName: activeProject?.name || null,
+    activeBoardId: activeGroupId,
+    projects: projects.map(p => ({
+      id: p.id,
+      name: p.name,
+      boards: buildBoardTree(p.groups),
+    })),
+    activeBoard: targetGroup ? createBoardSnapshot(targetGroup) : null,
+  };
+}
+
 export function getBoardContextText(group: ProjectGroup, selectedIds?: Set<string>): string {
   const snapshot = selectedIds && selectedIds.size > 0
     ? getSelectedItemsSnapshot(group, selectedIds)
     : createBoardSnapshot(group);
 
   const lines: string[] = [
-    `画板: ${snapshot.groupName}`,
+    `画板文件夹: ${snapshot.groupName}`,
     `卡片总数: ${snapshot.stats.totalCards}`,
     `类型分布: ${Object.entries(snapshot.stats.byType).map(([t, n]) => `${t}(${n})`).join(', ')}`,
+    ...(snapshot.stats.strokeCount > 0 || snapshot.stats.shapeCount > 0
+      ? [`涂鸦元素: ${snapshot.stats.strokeCount} 笔画, ${snapshot.stats.shapeCount} 形状`]
+      : []),
     '',
     '卡片列表:',
   ];
@@ -107,7 +189,7 @@ export function getBoardContextText(group: ProjectGroup, selectedIds?: Set<strin
     const content = item.content.length > 80
       ? item.content.substring(0, 80) + '...'
       : item.content;
-    lines.push(`  ${i + 1}. [${item.type}] ${title}${content}`);
+    lines.push(`  ${i + 1}. [${item.type}] (id:${item.id}) ${title}${content}`);
   });
 
   return lines.join('\n');

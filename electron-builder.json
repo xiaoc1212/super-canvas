@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.openhankog.super-canvas",
+  "productName": "超级画板",
+  "directories": {
+    "output": "output/electron-dist"
+  },
+  "files": [
+    "dist/**/*",
+    "build/**/*",
+    "electron/**/*",
+    "!node_modules/**/*"
+  ],
+  "win": {
+    "icon": "build/icon.ico",
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "portable": {
+    "artifactName": "超级画板-${version}-便携版.exe"
+  },
+  "asar": true,
+  "extraMetadata": {
+    "main": "electron/main.cjs"
+  }
+}

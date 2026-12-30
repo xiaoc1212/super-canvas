@@ -1,6 +1,7 @@
 # Logs
 logs
 *.log
+*.err
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -22,3 +23,38 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+*.lnk
+
+# Temp fix/patch scripts
+fix*.py
+fix*.cjs
+fix*.js
+replace_script.py
+patch_*.cjs
+patch_*.js
+replace_ghost*.cjs
+replace_ghost*.js
+refactor_ui.js
+update_styles.py
+
+# Debug artifacts
+*.diff
+*.err.log
+dev-server.*
+vite-audit.*
+ts-error.txt
+tsc_error.log
+typescript-errors.txt
+
+# Temp directories
+.tmp/
+migrated_prompt_history/
+
+# AI agent files
+.agents/
+
+# Build outputs
+output/
+
+# Local update announcement
+.update-ready.json*

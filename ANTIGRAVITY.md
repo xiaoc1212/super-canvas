@@ -4,13 +4,14 @@
 
 ## 1. 基础运行环境
 *   **前端框架**: React + Vite + TypeScript.
-*   **开发端口**: **3000** （不是 5173！详见 `vite.config.ts`）。
-*   **启动命令**: `npm run dev` (通常在终端里保持运行)。
+*   **开发端口**: **3333** （不是 5173 或 3000！详见 `vite.config.ts` 与 `package.json`）。
+*   **启动命令**: `npm run dev`（浏览器）或 `npm run electron:dev`（桌面版）。
+*   **改完必跑**: `npm test`、`npm run typecheck`、`npm run build`。
 
 ## 2. 架构设计与状态管理
 *   **核心组件**: 画布的交互核心均在 `components/ContentArea.tsx` 内进行。
 *   **技术栈**:
-    *   **动画与手势交互**: `framer-motion`。
+    *   **动画与手势交互**: `motion`（从 `motion/react` 导入）。
     *   **UI 与样式**: Tailwind CSS。在修改任何组件时优先使用 Tailwind className。
     *   **图标库**: `lucide-react`。
 
@@ -21,7 +22,7 @@
 ## 4. 画布操作“宪法”总结 (避免破坏)
 *   **极限尺寸**: 物理容器目前定义为 `CANVAS_SIZE = 15000` 像素极大幅度。这也是为了确保无论怎么放缩、挪拽都不出边界而特意设计的，不要轻易去调整它改回去。
 *   **缩放系统**: 采用 React 的原生事件（mousedown, pointermove 等）作为驱动。特别注意：**缩放倍率必须使用 `useRef` (即 `canvasScaleRef`) 追踪进入原生 Event Listener**，否则会导致经典的 React 过期闭包 (Stale Closure) 陷阱，算错偏移坐标。
-*   **边界系统**: 画板使用了 `scrollLeft` 加上中心化锚定缩放。卡片的移动被限制在这个画板系统内。
+*   **边界系统**: 画板使用了相机变换加上中心化锚定缩放。卡片的移动被限制在这个画板系统内。
 
 ---
 **致 AI 助手**：你的修改必须保持向后兼容和稳定代码输出。若你不明白某个逻辑块的意义，请直接向用户发问，**切勿进行大面积猜测式重写或使用默认端口臆断**。

@@ -1,37 +1,52 @@
 import React from 'react';
 import { useTheme, ThemeName } from '../ThemeContext';
-import { Sun, Moon, Crown, Sparkles } from 'lucide-react';
+import { Sun, Moon } from 'lucide-react';
+import { Button } from './ui/button';
 
-const themes: { key: ThemeName; label: string; icon: React.FC<any>; preview: string }[] = [
-  { key: 'light', label: '白色系', icon: Sun, preview: '#f4f5f8' },
-  { key: 'dark', label: '黑色系', icon: Moon, preview: '#18181b' },
-  { key: 'hermes-light', label: 'Hermes 亮', icon: Sparkles, preview: '#FEFCF7' },
-  { key: 'hermes-dark', label: 'Hermes 暗', icon: Crown, preview: '#0D0D1A' },
+const themes: { key: ThemeName; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { key: 'light', label: '浅色', icon: Sun },
+  { key: 'dark', label: '深色', icon: Moon },
 ];
 
-export const ThemeSwitcher: React.FC = () => {
+export const ThemeSwitcher: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { theme, setTheme } = useTheme();
 
+  if (compact) {
+    const isDark = theme === 'dark';
+    const Icon = isDark ? Sun : Moon;
+    const label = isDark ? '切换为浅色主题' : '切换为深色主题';
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => setTheme(isDark ? 'light' : 'dark')}
+        className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-accent hover:text-sidebar-foreground"
+        title={label}
+        aria-label={label}
+      >
+        <Icon className="size-4" />
+      </Button>
+    );
+  }
+
   return (
-    <div className="grid grid-cols-2 gap-1 p-1 rounded-lg" style={{ backgroundColor: 'var(--color-surface)' }}>
-      {themes.map(({ key, label, icon: Icon, preview }) => (
-        <button
+    <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5">
+      {themes.map(({ key, label, icon: Icon }) => (
+        <Button
           key={key}
+          variant="ghost"
+          size="sm"
           onClick={() => setTheme(key)}
-          className={`flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-all duration-200 ${
+          className={`h-7 justify-center px-2 text-xs ${
             theme === key
-              ? 'shadow-sm'
-              : 'opacity-60 hover:opacity-100'
+              ? 'bg-background text-foreground shadow-xs hover:bg-accent'
+              : 'text-muted-foreground'
           }`}
-          style={{
-            backgroundColor: theme === key ? 'var(--color-primary)' : 'transparent',
-            color: theme === key ? 'var(--color-primary-content, #fff)' : 'var(--color-text-secondary)',
-          }}
           title={label}
         >
-          <Icon size={13} />
-          <span className="hidden sm:inline whitespace-nowrap">{label}</span>
-        </button>
+          <Icon className="size-3.5 opacity-80" />
+          <span className="hidden sm:inline">{label}</span>
+        </Button>
       ))}
     </div>
   );

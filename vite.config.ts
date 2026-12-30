@@ -1,13 +1,42 @@
 import path from 'path';
-import { defineConfig } from 'vite';
+import { createRequire } from 'module';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+const require = createRequire(import.meta.url);
+const { fetchLinkMetadata } = require('./electron/linkMetadata.cjs');
+
+function localLinkPreviewPlugin(): Plugin {
+  return {
+    name: 'super-canvas-link-preview',
+    configureServer(server) {
+      server.middlewares.use('/api/link-preview', async (req, res) => {
+        try {
+          const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+          const target = parsed.searchParams.get('url') || '';
+          const result = await fetchLinkMetadata(target);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify(result));
+        } catch (err: any) {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ ok: false, blocked: false, error: err?.message || 'Fetch failed' }));
+        }
+      });
+    },
+  };
+}
 
 export default defineConfig(() => {
     return {
       build: {
         emptyOutDir: true,
         rollupOptions: {
+          input: {
+            main: path.resolve(__dirname, 'index.html'),
+          },
           output: {
             manualChunks: (id: string) => {
               if (!id.includes('node_modules')) return;
@@ -20,10 +49,34 @@ export default defineConfig(() => {
                 id.includes('mdast') ||
                 id.includes('hast') ||
                 id.includes('unified') ||
-                id.includes('vfile') ||
-                id.includes('prism-react-renderer')
+                id.includes('vfile')
               ) {
                 return 'markdown-vendor';
+              }
+              if (
+                id.includes('tiptap') ||
+                id.includes('prosemirror') ||
+                id.includes('orderedmap') ||
+                id.includes('w3c-keyname') ||
+                id.includes('rope-sequence') ||
+                id.includes('crelt') ||
+                id.includes('markdown-it') ||
+                id.includes('linkifyjs')
+              ) {
+                return 'editor-vendor';
+              }
+              if (
+                id.includes('lowlight') ||
+                id.includes('highlight.js')
+              ) {
+                return 'highlight-vendor';
+              }
+              if (
+                id.includes('@radix-ui') ||
+                id.includes('radix-ui') ||
+                id.includes('@floating-ui')
+              ) {
+                return 'ui-vendor';
               }
               if (
                 id.includes('node_modules/motion/') ||
@@ -48,9 +101,9 @@ export default defineConfig(() => {
         },
       },
       server: {
-        port: 3000,
-        strictPort: true, // 强制只使用 3000，如果占用直接报错/退出，绝不顺延
-        host: '0.0.0.0',
+        port: 3333,
+        strictPort: true, // 强制只使用 3333，如果占用直接报错/退出，绝不顺延
+        host: '127.0.0.1',
         proxy: {
           // B站图片代理 - 解决封面防盗链/Referer 导致的空白预览
           '/api/bilibili-image': {
@@ -73,42 +126,9 @@ export default defineConfig(() => {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
             },
           },
-          // LLM API 代理 - 转发到 AI Provider（OpenAI/DeepSeek/自定义）
-          '/api/llm': {
-            target: 'https://api.openai.com', // 默认目标（会被动态覆盖）
-            changeOrigin: true,
-            rewrite: (path: string) => path.replace(/^\/api\/llm/, ''),
-            configure: (proxy: any) => {
-              proxy.on('proxyReq', (proxyReq: any, req: any) => {
-                // 从自定义 header 读取真实目标 baseUrl，动态修改 host
-                const targetBase = req.headers['x-target-base'];
-                if (targetBase) {
-                  try {
-                    const url = new URL(targetBase);
-                    proxyReq.setHeader('host', url.host);
-                    // 移除自定义 header，不发送给上游
-                    proxyReq.removeHeader('x-target-base');
-                  } catch { /* ignore */ }
-                }
-              });
-              // 动态路由：根据 X-Target-Base 修改 proxy 目标
-              proxy.on('start', (req: any, _res: any, target: any) => {
-                const targetBase = req.headers?.['x-target-base'];
-                if (targetBase) {
-                  try {
-                    const url = new URL(targetBase);
-                    target.protocol = url.protocol;
-                    target.host = url.host;
-                    target.hostname = url.hostname;
-                    target.port = url.port;
-                  } catch { /* ignore */ }
-                }
-              });
-            },
-          },
         },
       },
-      plugins: [tailwindcss(), react()],
+      plugins: [tailwindcss(), react(), localLinkPreviewPlugin()],
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),

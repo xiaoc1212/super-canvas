@@ -1,27 +1,50 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
-
 # 超级画板 (Super Canvas)
 
-Super Canvas 是一个开源的现代桌面管理与组织工具。它提供了类似 Fences 的高级网格吸附、自动避让排版、自由拖拽布局等功能，并内嵌了智能的 AI 助手侧边栏，支持本地和云端大模型接口。
+本地桌面画板：类似 Fences 的网格吸附与自动避让、自由拖拽布局、分组框、思维导图、手写批注。
+技术栈为 Electron + React + Vite + TypeScript + Tailwind CSS。
 
-## 本地运行 (Run Locally)
+## 运行
 
-**环境要求 (Prerequisites):** Node.js
+环境要求：Node.js。首次使用先执行 `npm install`。
 
-1. 安装依赖:
-   ```bash
-   npm install
-   ```
+| 用途 | 命令 |
+|---|---|
+| 桌面开发版（日常使用） | 双击 `启动打包盒.bat`，或 `npm run electron:dev` |
+| 仅浏览器调试 | `npm run dev`，地址 `http://127.0.0.1:3333` |
+| 打包 Windows 便携版 | `npm run electron:build`，输出到 `output/electron-dist/` |
 
-2. 运行应用:
-   ```bash
-   npm run dev
-   ```
+## 提交前检查
 
-默认将在 `http://localhost:3000` 启动服务。
+```bash
+npm test
+npm run typecheck
+npm run build
+```
 
-## AI 助手配置
+## 数据安全
 
-如果你想使用内置的 AI 助手功能（例如对接 Hermes Agent 或 OpenAI 兼容接口），可以在设置中或相应的配置文件中修改代理地址及 API 密钥。
+- 输入停顿约半秒自动保存，连续输入时最多每 3 秒保存一次，关窗前会再保存一次。
+- 每天自动备份一次，保留最近 14 天。入口在左侧栏底部的“备份与恢复”。
+- 删除的文件夹和项目进入回收站，保留 30 天，最多 50 项。
+- 存档无法读取时停止自动保存，原文件会另存一份，再由你选择备份恢复。
+- 网址的标题、预览图和图标只获取一次，存放在数据目录；网站没有预览图时，会用不带登录信息的后台窗口截图。点卡片上的刷新按钮可重新获取。
+- 桌面版运行时不要执行 `npm run dev`，脚本检测到后会停止启动。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `App.tsx`、`index.tsx`、`index.css` | 应用入口与全局样式 |
+| `boardLayout.ts`、`types.ts`、`constants.ts` | 布局算法、数据类型、常量 |
+| `components/` | 界面组件；`canvas/` 为画布引擎，`cards/` 为卡片编辑器，`ui/` 为基础控件 |
+| `store/` | 项目数据、画板动作、外部操控桥 |
+| `electron/` | 主进程、预加载脚本、图片资产、链接预览 |
+| `utils/` | 音效、偏好设置等小工具 |
+| `tests/` | 单元测试 |
+| `docs/` | 诊断报告与优化记录 |
+
+## 数据与外部操控
+
+- 用户数据保存在 `%APPDATA%\super-canvas\data\`，与程序文件分离。
+- 内置 AI 聊天面板已下线。外部工具通过本机接口 `/api/harness/`（`status`、`snapshot`、`actions`）操控画板，
+  实际地址记录在上述目录的 `harness-endpoint.json`。

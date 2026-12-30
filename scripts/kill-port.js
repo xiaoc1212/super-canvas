@@ -1,38 +1,40 @@
 import { execSync } from 'child_process';
+import { canTerminate } from './portGuard.js';
 
-const port = 3000;
+const port = 3333;
 
-try {
-  console.log(`[Dev] 正在检查端口 ${port} 的占用情况...`);
-  if (process.platform === 'win32') {
-    const output = execSync(`netstat -ano | findstr :${port}`).toString();
-    const lines = output.split('\n');
-    for (const line of lines) {
-      const parts = line.trim().split(/\s+/);
-      // netstat 输出列: [协议, 本地地址, 外部地址, 状态, PID]
-      if (parts.length >= 5 && parts[1].endsWith(`:${port}`) && parts[3] === 'LISTENING') {
-        const pid = parts[4];
-        if (pid && pid !== '0') {
-          console.log(`[Dev] 发现端口 ${port} 被 PID为 ${pid} 的进程占用，正在强制结束该进程...`);
-          execSync(`taskkill /F /PID ${pid}`);
-        }
-      }
-    }
-  } else {
-    // 兼容 Mac/Linux 环境
-    try {
-      const output = execSync(`lsof -t -i:${port}`).toString().trim();
-      if (output) {
-        const pids = output.split('\n');
-        for (const pid of pids) {
-          if (pid) {
-             console.log(`[Dev] 发现端口 ${port} 被 PID为 ${pid} 的进程占用，正在强制结束该进程...`);
-             execSync(`kill -9 ${pid}`);
-          }
-        }
-      }
-    } catch(e) {}
+/** 查询命令没有匹配时会以非零码退出，这里视为“没有结果” */
+function lookup(command) {
+  try {
+    return execSync(command, { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+  } catch {
+    return '';
   }
-} catch (e) {
-  // 如果没有 grep/findstr 到结果，或者杀进程遇到轻微权限报错，静默忽略
+}
+
+function findListeners() {
+  if (process.platform !== 'win32') {
+    return lookup(`lsof -t -iTCP:${port} -sTCP:LISTEN`).split(/\s+/).filter(Boolean)
+      .map(pid => ({ pid, name: lookup(`ps -p ${pid} -o comm=`).trim().split('/').pop() }));
+  }
+  // netstat 输出列: [协议, 本地地址, 外部地址, 状态, PID]
+  const pids = lookup(`netstat -ano | findstr :${port}`).split('\n')
+    .map(line => line.trim().split(/\s+/))
+    .filter(parts => parts.length >= 5 && parts[1].endsWith(`:${port}`) && parts[3] === 'LISTENING' && parts[4] !== '0')
+    .map(parts => parts[4]);
+  return [...new Set(pids)].map(pid => ({
+    pid,
+    name: lookup(`tasklist /FI "PID eq ${pid}" /FO CSV /NH`).match(/^"([^"]+)"/)?.[1] ?? '',
+  }));
+}
+
+console.log(`[Dev] 正在检查端口 ${port} 的占用情况...`);
+for (const { pid, name } of findListeners()) {
+  if (!canTerminate(name)) {
+    console.error(`[Dev] 端口 ${port} 正被 ${name || '未知程序'}（PID ${pid}）使用，可能是正在运行的超级画板桌面版。`);
+    console.error('[Dev] 为避免丢失内容，已停止启动。请先正常关闭它，再重新运行。');
+    process.exit(1);
+  }
+  console.log(`[Dev] 正在结束残留的开发服务（PID ${pid}）...`);
+  lookup(process.platform === 'win32' ? `taskkill /F /PID ${pid}` : `kill -9 ${pid}`);
 }
