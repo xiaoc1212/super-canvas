@@ -31,6 +31,7 @@ function localLinkPreviewPlugin(): Plugin {
 
 export default defineConfig(() => {
     return {
+      base: process.env.VITE_BASE_URL || '/',
       build: {
         emptyOutDir: true,
         rollupOptions: {

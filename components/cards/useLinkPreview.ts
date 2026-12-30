@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SecretItem } from '../../types';
+import { isStaticWebDemo } from '../../utils/publicAsset';
 
 export type LinkPreviewStatus = 'idle' | 'loading' | 'blocked' | 'error';
 
@@ -33,7 +34,7 @@ export function useLinkPreview(item: SecretItem, onUpdate: (updates: Partial<Sec
   useEffect(() => {
     const force = refreshCount > handledRefresh.current;
     const { label, thumbnailUrl, compactLink } = latest.current.item;
-    if (!url || (!force && (compactLink || (label && thumbnailUrl)))) {
+    if (isStaticWebDemo() || !url || (!force && (compactLink || (label && thumbnailUrl)))) {
       setStatus('idle');
       return;
     }

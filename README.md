@@ -1,7 +1,13 @@
 # 超级画板 (Super Canvas)
 
-本地桌面画板：类似 Fences 的网格吸附与自动避让、自由拖拽布局、分组框、思维导图、手写批注。
+本地优先的自由画布工作区：原生画布文字（`T`）、类似 Fences 的网格吸附与自动避让、自由拖拽布局、分组框、思维导图、手写批注。  
 技术栈为 Electron + React + Vite + TypeScript + Tailwind CSS。
+
+👉 **[立即在线体验（GitHub Pages 浏览器预览版）](https://xiaoc1212.github.io/super-canvas/)**
+
+> 在线预览版无需安装，打开即可体验全部核心画布交互，数据保存在你自己的浏览器本地（`localStorage`）。完整桌面版额外支持本机独立数据文件、自动快照备份与网页封面预览抓取。
+
+![超级画板界面预览](docs/preview.png)
 
 ## 运行
 

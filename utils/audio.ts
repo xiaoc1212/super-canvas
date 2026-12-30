@@ -1,3 +1,5 @@
+import { resolvePublicAsset } from './publicAsset';
+
 let audioCtx: AudioContext | null = null;
 let downBuffer: AudioBuffer | null = null;
 let upBuffer: AudioBuffer | null = null;
@@ -35,7 +37,7 @@ export function setSoundEnabled(enabled: boolean): void {
 }
 
 function loadAudioBuffer(filename: string, assignBuffer: (buffer: AudioBuffer) => void, label: string) {
-  fetch(`/sound/${filename}`)
+  fetch(resolvePublicAsset(`sound/${filename}`))
     .then(res => res.arrayBuffer())
     .then(buf => audioCtx!.decodeAudioData(buf))
     .then(decodedBuf => {

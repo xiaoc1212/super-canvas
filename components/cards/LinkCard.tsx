@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import React, { JSX } from 'react';
 import { SecretItem as Card } from '../../types';
 import { openExternalUrl } from '../../utils/openExternalUrl';
+import { isStaticWebDemo } from '../../utils/publicAsset';
 import { CARD_STYLES, CardTitle } from './cardShared';
 import { PreviewImage } from './PreviewImage';
 import { SiteIcon } from './SiteIcon';
@@ -38,6 +39,7 @@ export function renderLinkCard({
     let urlHost = '未知链接';
     let isYoutube = false;
     let youtubeId = '';
+    const staticDemo = isStaticWebDemo();
     let extractedThumbnailUrl = item.thumbnailUrl || '';
 
     try {
@@ -143,6 +145,7 @@ export function renderLinkCard({
                         <div className="absolute top-2 right-2 z-20 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                             {item.value && (
                                 <>
+                                    {!staticDemo && (
                                     <button
                                         onPointerDown={e => e.stopPropagation()}
                                         onClick={(e) => {
@@ -154,6 +157,7 @@ export function renderLinkCard({
                                     >
                                         <RefreshCw size={14} className={linkMetaStatus === 'loading' ? 'animate-spin' : ''} />
                                     </button>
+                                    )}
                                     <button
                                         onPointerDown={e => e.stopPropagation()}
                                         onClick={(e) => {
@@ -196,7 +200,7 @@ export function renderLinkCard({
                     )}
 
                     {/* 预览图 */}
-                    {!(item.value && item.compactLink && !extractedThumbnailUrl && linkMetaStatus === 'idle') && (
+                    {!(item.value && (item.compactLink || staticDemo) && !extractedThumbnailUrl && linkMetaStatus === 'idle') && (
                     <div className="shrink-0">
                         {extractedThumbnailUrl ? (
                             <div className="relative w-full aspect-[1.6/1] bg-muted overflow-hidden">

@@ -1,3 +1,5 @@
+import { resolvePublicAsset } from '../utils/publicAsset';
+
 interface AppLogoProps {
   size?: number;
   className?: string;
@@ -7,7 +9,7 @@ interface AppLogoProps {
 export function AppLogo({ size = 24, className = '' }: AppLogoProps) {
   return (
     <img
-      src={size <= 32 ? '/favicon.svg' : '/icon.png'}
+      src={resolvePublicAsset(size <= 32 ? 'favicon.svg' : 'icon.png')}
       width={size}
       height={size}
       alt=""

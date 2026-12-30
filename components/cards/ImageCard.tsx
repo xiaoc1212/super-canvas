@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import React, { JSX } from 'react';
 import { SecretItem as Card } from '../../types';
+import { resolvePublicAsset } from '../../utils/publicAsset';
 import { ObjectIcon } from '../ObjectIcon';
 import { CARD_STYLES, CardTitle } from './cardShared';
 
@@ -28,6 +29,7 @@ export function renderImageCard({
   renderLabelEditor,
 }: RenderImageCardOptions) {
     const hasImage = !!item.value;
+    const imageSrc = item.value.startsWith('/demo/') ? resolvePublicAsset(item.value) : item.value;
     const hasTitle = hasImage && !isEditingContent && (Boolean(item.label) || isEditingLabel);
     return (
         <motion.div
@@ -96,7 +98,7 @@ export function renderImageCard({
 
                 {item.value ? (
                     <div className="flex h-full w-full">
-                        <img draggable={false} src={item.value} alt={item.label} className={`pointer-events-none block w-full select-none object-cover ${isCanvasView && item.height ? 'h-full' : 'h-auto'}`} referrerPolicy="no-referrer" />
+                        <img draggable={false} src={imageSrc} alt={item.label} className={`pointer-events-none block w-full select-none object-cover ${isCanvasView && item.height ? 'h-full' : 'h-auto'}`} referrerPolicy="no-referrer" />
                     </div>
                 ) : (
                     !isEditingContent && (
