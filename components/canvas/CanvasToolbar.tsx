@@ -2,9 +2,9 @@ import { motion, type MotionValue, useTransform } from 'motion/react';
 /**
  * CanvasToolbar.tsx
  *
- * 画布顶部工具栏 + 右下角缩放控件 + 画笔/形状设置面板。
- * Ghost-drag 的拖拽状态与创建逻辑仍在 ContentArea 中，
- * 工具栏通过 onGhostDragStart 回调通知 ContentArea 开始拖拽。
+ * 画布底部工具栏 + 右下角缩放控件 + 画笔/形状设置面板。
+ * 全部 8 种可创建对象（文字 + 7 种卡片）通过 onPlacementButtonDown 接入统一的
+ * useObjectPlacement 状态机（支持点击拾取虚影落位与按住直接拖出）。
  *
  * 职责边界：
  *  - 外部受控：isDrawingMode / isEraserMode / isSelectingShape / activeShapeTool / showBrushSettings / brushColor / brushSize / drawingStrokes / drawingShapes
@@ -20,20 +20,10 @@ import { type DrawingLayer, type DrawingStroke, type DrawingShape, type ShapeTyp
 import type { EraserMode } from './strokeGeometry';
 import type { ItemType } from '../../types';
 import { getNextZoomStep, getPrevZoomStep } from './canvasUtils';
+import { CREATION_TOOLS } from './placementUtils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import { Button } from '../ui/button';
 import { CARD_OBJECT, ObjectIcon } from '../ObjectIcon';
-
-// ── 工具栏条目定义 ──────────────────────────────────────────────────────────
-const TOOL_ITEMS: { type: ItemType; name: string; label: string }[] = [
-  { type: 'text',     name: '笔记',   label: '笔记 (拖拽或点击创建)' },
-  { type: 'todo',     name: '清单',   label: '待办清单' },
-  { type: 'board',    name: '文件夹', label: '子文件夹 (空间画板)' },
-  { type: 'image',    name: '图片',   label: '图片' },
-  { type: 'link',     name: '链接',   label: '链接书签' },
-  { type: 'mindmap',  name: '导图',   label: '思维导图' },
-  { type: 'password', name: '账号',   label: '密钥卡片' },
-];
 
 // 形状工具定义
 const SHAPE_TOOLS: {
@@ -70,8 +60,8 @@ function ZoomPercent({ scale }: { scale: MotionValue<number> }) {
 }
 
 export interface CanvasToolbarProps {
-  placingText: boolean;
-  onPlaceText: (active: boolean) => void;
+  activePlacementType: ItemType | null;
+  onCancelPlacement: () => void;
   // 画笔系统（全部受控：值由 ContentArea 持有，确保快捷键与按钮状态一致）
   brushColor: string;
   onBrushColorChange: (color: string) => void;
@@ -119,10 +109,10 @@ export interface CanvasToolbarProps {
 
   onQuickAdd: (type: ItemType) => void;
   /**
-   * Ghost drag 开始回调：ContentArea 收到后设置自己的 ghostDragTypeRef / ghostDragStartRef
-   * 并开始监听 mousemove/mouseup 来更新 ghostDrag 状态和最终创建卡片。
+   * 统一对象新建/放置按钮按下回调：
+   * 按住拖动超过阈值走拖放（带虚影与箭头），轻点松手进入跟手虚影放置模式。
    */
-  onGhostDragStart: (type: ItemType, startClientX: number, startClientY: number) => void;
+  onPlacementButtonDown: (type: ItemType, startClientX: number, startClientY: number) => void;
 }
 
 // ── 组件主体 ─────────────────────────────────────────────────────────────────
@@ -144,7 +134,7 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = React.memo(({
   selectedShapeCount = 0, selectedStrokeCount = 0, hasSelectedFillableShape = false, onDeleteSelectedDrawings,
   canvasScaleMV, canvasScaleRef, onZoomAtStep, onZoomReset, onZoomToFit,
   showMinimap = true, onToggleMinimap,
-  onQuickAdd, onGhostDragStart, placingText, onPlaceText,
+  onQuickAdd, onPlacementButtonDown, activePlacementType, onCancelPlacement,
 }) => {
   const [showShapeTools, setShowShapeTools] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -168,13 +158,13 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = React.memo(({
   }, [confirmClear]);
 
   const setDrawing = useCallback((drawing: boolean, eraser: boolean) => {
-    onPlaceText(false);
+    onCancelPlacement();
     onIsDrawingChange(drawing);
     onIsEraserChange(eraser);
     if (!drawing) {
       onActiveShapeToolChange(null);
     }
-  }, [onIsDrawingChange, onIsEraserChange, onActiveShapeToolChange, onPlaceText]);
+  }, [onIsDrawingChange, onIsEraserChange, onActiveShapeToolChange, onCancelPlacement]);
 
   const selectShapeTool = useCallback((tool: ShapeType) => {
     if (activeShapeTool === tool) {
@@ -268,7 +258,7 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = React.memo(({
                 setShowShapeTools(false);
               }}
               className="dock-tool" aria-label="选择 / 框选 (V)"
-              aria-pressed={!isDrawingMode && !placingText}
+              aria-pressed={!isDrawingMode && !activePlacementType}
             >
               <ObjectIcon kind="select" /><span>选择</span>
             </Button>
@@ -279,29 +269,8 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = React.memo(({
         </Tooltip>
 
         <div className="dock-divider" />
-        <Tooltip delayDuration={250}>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              className="dock-tool"
-              aria-label="文字 (T)"
-              aria-pressed={placingText}
-              onClick={() => {
-                setDrawing(false, false);
-                setShowShapeTools(false);
-                onShowBrushSettingsChange(false);
-                onPlaceText(!placingText);
-              }}
-            >
-              <ObjectIcon kind="caption" /><span>文字</span>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top" sideOffset={10}>
-            文字 (T) · 点击画布直接输入，拖出指定宽度
-          </TooltipContent>
-        </Tooltip>
-        {/* 各类型卡片拖拽按钮 */}
-        {TOOL_ITEMS.map(({ type, name, label }) => {
+        {/* 全部 8 种可创建对象（文字 + 7 种卡片）统一支持「点击拾取虚影放置」与「按住拖出放置」 */}
+        {CREATION_TOOLS.map(({ type, name, label }) => {
           return (
             <Tooltip key={type} delayDuration={300}>
               <TooltipTrigger asChild>
@@ -309,13 +278,15 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = React.memo(({
                   variant="ghost"
                   className="dock-tool cursor-grab active:cursor-grabbing"
                   aria-label={label}
+                  aria-pressed={activePlacementType === type}
                   onClick={event => { if (event.detail === 0) onQuickAdd(type); }}
                   onMouseDown={(e) => {
                     if (e.button !== 0) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    onPlaceText(false);
-                    onGhostDragStart(type, e.clientX, e.clientY);
+                    setShowShapeTools(false);
+                    onShowBrushSettingsChange(false);
+                    onPlacementButtonDown(type, e.clientX, e.clientY);
                   }}
                 >
                   <ObjectIcon kind={CARD_OBJECT[type]} /><span>{name}</span>

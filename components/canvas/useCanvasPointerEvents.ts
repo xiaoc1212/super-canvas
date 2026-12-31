@@ -3,11 +3,12 @@
  * 画布核心交互事件处理（平移、框选、滚轮缩放、拖拽创建等）
  */
 import { useEffect } from 'react';
-import { CanvasFrame, DrawingShape, DrawingStroke, SecretItem as Card, ItemType, type StrokeTool } from '../../types';
+import { CanvasFrame, DrawingShape, DrawingStroke, SecretItem as Card, type StrokeTool } from '../../types';
 import { type ShapeType } from '../DrawingCanvas';
 import { executeAction, BoardActionContext } from '../../store/boardActions';
 import { CARD_FRAME_MARGIN_TOTAL, getCenteredCardPosition, snapToGrid, getDefaultCardSize } from '../../boardLayout';
 import { playThock } from '../../utils/audio';
+import type { PlacementState } from './placementUtils';
 import {
   type FrameRectEntry,
   collectFullyMovedFrameIds,
@@ -39,8 +40,13 @@ function getCanvasFootprint(item: Card) {
 }
 
 interface UseCanvasPointerEventsProps {
-  placingText: boolean;
-  setPlacingText: (v: boolean) => void;
+  placementRef: React.MutableRefObject<PlacementState | null>;
+  canvasPointerRef: React.MutableRefObject<{ x: number; y: number } | null>;
+  onPlacementPointerMove: (cx: number, cy: number, target?: EventTarget | null) => void;
+  onPlacementButtonRelease: (cx: number, cy: number, target?: EventTarget | null) => void;
+  onToggleCaptionStamp: (pointer: { x: number; y: number } | null) => void;
+  onCancelPlacement: () => void;
+  onSyncGhostDOM: () => void;
   viewMode: 'list' | 'grid' | 'canvas';
   snapMode: boolean;
   containerRef: React.RefObject<HTMLDivElement>;
@@ -58,11 +64,6 @@ interface UseCanvasPointerEventsProps {
   pointerDownOnCanvasRef: React.MutableRefObject<boolean>;
   pointerDownPosRef: React.MutableRefObject<{ x: number; y: number } | null>;
   boxSelectFrameRef: React.MutableRefObject<number | null>;
-
-  ghostDragTypeRef: React.MutableRefObject<ItemType | null>;
-  ghostDragStartRef: React.MutableRefObject<{ x: number; y: number } | null>;
-  setGhostDrag: React.Dispatch<React.SetStateAction<{ type: ItemType; x: number; y: number; startX: number; startY: number } | null>>;
-  updateGhostDragDOM?: (cx: number, cy: number) => void;
 
   isPanningRef: React.MutableRefObject<boolean>;
   panStartRef: React.MutableRefObject<{ mx: number; my: number; px: number; py: number } | null>;
@@ -106,8 +107,13 @@ interface UseCanvasPointerEventsProps {
 }
 
 export function useCanvasPointerEvents({
-  placingText,
-  setPlacingText,
+  placementRef,
+  canvasPointerRef,
+  onPlacementPointerMove,
+  onPlacementButtonRelease,
+  onToggleCaptionStamp,
+  onCancelPlacement,
+  onSyncGhostDOM,
   viewMode,
   snapMode,
   containerRef,
@@ -124,10 +130,6 @@ export function useCanvasPointerEvents({
   pointerDownOnCanvasRef,
   pointerDownPosRef,
   boxSelectFrameRef,
-  ghostDragTypeRef,
-  ghostDragStartRef,
-  setGhostDrag,
-  updateGhostDragDOM,
   isPanningRef,
   panStartRef,
   setViewportPanningActive,
@@ -172,6 +174,7 @@ export function useCanvasPointerEvents({
 
     let pendingCardRightPan = false;
     let didRightClickPan = false;
+    let rightDownOrigin: { x: number; y: number } | null = null;
     let boxInitialCardIds = new Set<string>();
     let boxInitialFrameIds = new Set<string>();
     let boxInitialShapeIds = new Set<string>();
@@ -439,7 +442,7 @@ export function useCanvasPointerEvents({
 
     const onMouseDown = (e: MouseEvent) => {
       if ((e.target as Element).closest('.toolbar-container')) return;
-      if (ghostDragTypeRef.current) return;
+      if (placementRef.current && placementRef.current.phase !== 'stamp') return;
       if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
 
       clearShapeHover();
@@ -453,24 +456,28 @@ export function useCanvasPointerEvents({
         setViewportPanningActive(true);
         panStartRef.current = { mx: e.clientX, my: e.clientY, px: cameraXRef.current, py: cameraYRef.current };
         container.style.cursor = 'grabbing';
+        if (placementRef.current?.phase === 'stamp') onSyncGhostDOM();
         return;
       }
 
       // Right Click: on empty canvas pan immediately; on card wait for >4px drag so stationary right-click opens card menu
       if (e.button === 2) {
         didRightClickPan = false;
+        rightDownOrigin = { x: e.clientX, y: e.clientY };
         panStartRef.current = { mx: e.clientX, my: e.clientY, px: cameraXRef.current, py: cameraYRef.current };
-        if (startedOnCard) {
+        if (startedOnCard && placementRef.current?.phase !== 'stamp') {
           pendingCardRightPan = true;
         } else {
           e.preventDefault();
           isPanningRef.current = true;
           setViewportPanningActive(true);
           container.style.cursor = 'grabbing';
+          if (placementRef.current?.phase === 'stamp') onSyncGhostDOM();
         }
         return;
       }
 
+      if (placementRef.current?.phase === 'stamp') return;
       if (e.button === 0 && startedOnCard) return;
 
       // Default Left Click on canvas (when not in active pen/eraser/shape-draw overlay)
@@ -602,12 +609,8 @@ export function useCanvasPointerEvents({
     };
 
     const onMouseMove = (e: MouseEvent) => {
-      if (ghostDragTypeRef.current) {
-        if (updateGhostDragDOM) {
-          updateGhostDragDOM(e.clientX, e.clientY);
-        } else {
-          setGhostDrag((prev: any) => prev ? { ...prev, x: e.clientX, y: e.clientY } : null);
-        }
+      if (placementRef.current) {
+        onPlacementPointerMove(e.clientX, e.clientY, e.target);
       }
 
       if (pendingCardRightPan && panStartRef.current) {
@@ -627,7 +630,11 @@ export function useCanvasPointerEvents({
       if (isPanningRef.current && panStartRef.current) {
         const dx = e.clientX - panStartRef.current.mx;
         const dy = e.clientY - panStartRef.current.my;
-        if ((e.buttons & 2) && (Math.abs(dx) > 1 || Math.abs(dy) > 1)) {
+        if (
+          (e.buttons & 2) &&
+          rightDownOrigin &&
+          Math.hypot(e.clientX - rightDownOrigin.x, e.clientY - rightDownOrigin.y) > 4
+        ) {
           didRightClickPan = true;
         }
         panStartRef.current.mx = e.clientX;
@@ -729,63 +736,24 @@ export function useCanvasPointerEvents({
     const onMouseUp = (e: MouseEvent) => {
       pendingCardRightPan = false;
 
-      if (ghostDragTypeRef.current) {
-        const rect = container.getBoundingClientRect();
-        const startPos = ghostDragStartRef.current;
-        const dist = startPos ? Math.hypot(e.clientX - startPos.x, e.clientY - startPos.y) : 100;
-        const type = ghostDragTypeRef.current!;
-
-        if (dist <= 12) {
-          // 直接点击工具栏卡片按钮：在视口中心创建卡片
-          const res = executeAction({
-            type: 'create_card',
-            cardType: type,
-          }, actionContext);
-          if (res.createdIds && res.createdIds.length > 0) {
-            replaceSelectedIds(new Set(res.createdIds));
-            replaceSelectedFrameIds(new Set());
-            replaceSelectedShapeIds(new Set());
-            replaceSelectedStrokeIds(new Set());
-          }
-          playThock('up');
-        } else if (dist > 24 && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-          // 拖拽到画布范围内释放：在释放位置创建卡片
-          const center = screenToCanvasPoint(e.clientX, e.clientY);
-          let { x: targetX, y: targetY } = getCenteredCardPosition(type, center);
-
-          if (snapMode) {
-            targetX = snapToGrid(targetX);
-            targetY = snapToGrid(targetY);
-          } else {
-            targetX = Math.round(targetX);
-            targetY = Math.round(targetY);
-          }
-
-          const res = executeAction({
-            type: 'create_card',
-            cardType: type,
-            position: { x: targetX, y: targetY },
-          }, actionContext);
-          if (res.createdIds && res.createdIds.length > 0) {
-            replaceSelectedIds(new Set(res.createdIds));
-            replaceSelectedFrameIds(new Set());
-            replaceSelectedShapeIds(new Set());
-            replaceSelectedStrokeIds(new Set());
-          }
-
-          playThock('up');
-        }
-        ghostDragTypeRef.current = null;
-        ghostDragStartRef.current = null;
-        setGhostDrag(null);
+      if (placementRef.current && (placementRef.current.phase === 'pending' || placementRef.current.phase === 'dragging')) {
+        onPlacementButtonRelease(e.clientX, e.clientY, e.target);
       }
 
       if (isPanningRef.current) {
         isPanningRef.current = false;
         setViewportPanningActive(false);
         panStartRef.current = null;
+        rightDownOrigin = null;
         container.style.cursor = spaceHeldRef.current ? 'grab' : '';
-        if (didRightClickPan) {
+        const wasRightClickInStamp = e.button === 2 && placementRef.current?.phase === 'stamp';
+        const suppressMenu = didRightClickPan || wasRightClickInStamp;
+        if (wasRightClickInStamp && !didRightClickPan) {
+          onCancelPlacement();
+        } else if (placementRef.current?.phase === 'stamp') {
+          onSyncGhostDOM();
+        }
+        if (suppressMenu) {
           didRightClickPan = false;
           const suppressContextMenu = (ev: MouseEvent) => {
             ev.preventDefault();
@@ -890,7 +858,7 @@ export function useCanvasPointerEvents({
     };
 
     const onDblClick = (e: MouseEvent) => {
-      if (isDrawingMode) return;
+      if (isDrawingMode || placementRef.current) return;
       if ((e.target as Element).closest('.toolbar-container')) return;
       if (isOnCard(e.target)) return;
       const center = screenToCanvasPoint(e.clientX, e.clientY);
@@ -917,11 +885,15 @@ export function useCanvasPointerEvents({
     const cancelPan = () => {
       pendingCardRightPan = false;
       didRightClickPan = false;
+      rightDownOrigin = null;
       spaceHeldRef.current = false;
       setSpacePanningActive(false);
       clearShapeHover();
       container.style.cursor = '';
       finishBoxSelection();
+      if (placementRef.current && placementRef.current.phase !== 'stamp') {
+        onCancelPlacement();
+      }
       if (activeShapeDrag) {
         if (activeShapeDrag.mode === 'move') {
           publishGroupDragDelta('__shape__', activeShapeDrag.trackedCardIds, 0, 0, activeShapeDrag.trackedFrameIds);
@@ -1016,11 +988,17 @@ export function useCanvasPointerEvents({
           setIsDrawingMode(false);
           setIsEraserMode(false);
           setShowBrushSettings(false);
-          setPlacingText(!placingText);
+          onToggleCaptionStamp(canvasPointerRef.current);
           return;
         }
-        if (placingText && ['Escape', 'KeyV', 'KeyB', 'KeyE', 'KeyH', ...Object.keys(shapeKeyMap)].includes(e.code)) {
-          setPlacingText(false);
+        if (e.code === 'Escape' && placementRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          onCancelPlacement();
+          return;
+        }
+        if (placementRef.current && ['KeyV', 'KeyB', 'KeyE', 'KeyH', ...Object.keys(shapeKeyMap)].includes(e.code)) {
+          onCancelPlacement();
         }
 
         if (e.code === 'KeyV') {
@@ -1123,10 +1101,12 @@ export function useCanvasPointerEvents({
       }
     };
   }, [
-    viewMode, snapMode, actionContext, cardVisualGapRef, placingText, setPlacingText,
+    viewMode, snapMode, actionContext, cardVisualGapRef,
+    placementRef, canvasPointerRef, onPlacementPointerMove, onPlacementButtonRelease,
+    onToggleCaptionStamp, onCancelPlacement, onSyncGhostDOM,
     containerRef, groupRef, hiddenCardIdsRef, frameRectsRef, cameraXRef, cameraYRef, canvasScaleRef,
     spaceHeldRef, selectionBoxRef, isBoxSelectingRef, setIsBoxSelecting, pointerDownOnCanvasRef, pointerDownPosRef,
-    boxSelectFrameRef, ghostDragTypeRef, ghostDragStartRef, setGhostDrag, updateGhostDragDOM,
+    boxSelectFrameRef,
     isPanningRef, panStartRef, setViewportPanningActive,
     applyPanDeltaSync,
     screenToCanvasPoint,

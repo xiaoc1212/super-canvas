@@ -1,12 +1,14 @@
 import { MotionValue } from 'motion/react';
 import React from 'react';
-import { CanvasFrame, SecretItem as Card, DrawingLayer, DrawingShape, DrawingStroke, ItemType, ProjectGroup, ShapeType, StrokeTool } from '../../types';
+import { CanvasFrame, SecretItem as Card, DrawingLayer, DrawingShape, DrawingStroke, ProjectGroup, ShapeType, StrokeTool } from '../../types';
 import { type FrameRectEntry } from '../../utils/canvasFrames';
 import { LinkedGroupSummary } from '../cards/cardShared';
 import { renderCanvasBackdrop } from './CanvasBackdrop';
 import { renderCardLayer } from './CardLayer';
 import { renderGridView } from './GridView';
 import { MindmapNodeVisualMeta } from './mindmapEngine';
+import { PlacementOverlay } from './PlacementOverlay';
+import type { PlacementState } from './placementUtils';
 import { renderSelectionToolbar } from './SelectionToolbar';
 import { BoxBounds } from './shapeGeometry';
 import { EraserMode } from './strokeGeometry';
@@ -30,7 +32,16 @@ export interface RenderBoardSurfaceOptions {
     canvasScaleMV: MotionValue<number>;
     emptyCanvas: boolean;
     isBoxSelecting: boolean;
-    ghostDrag: { type: ItemType; x: number; y: number; startX: number; startY: number; };
+    placement: PlacementState | null;
+    isTodoMatrixOpen: boolean;
+    cameraXRef: React.MutableRefObject<number>;
+    cameraYRef: React.MutableRefObject<number>;
+    spaceHeldRef: React.MutableRefObject<boolean>;
+    onCommitStamp: (
+      geometry: { x: number; y: number; width: number; height: number },
+      shiftKey: boolean
+    ) => void;
+    onCaptionWidthDragChange: (active: boolean) => void;
     activeToolbarColor: string;
     activeToolbarSize: number;
     drawingStrokes: DrawingStroke[];
@@ -149,7 +160,13 @@ export function renderBoardSurface({
     canvasScaleMV,
     emptyCanvas,
     isBoxSelecting,
-    ghostDrag,
+    placement,
+    isTodoMatrixOpen,
+    cameraXRef,
+    cameraYRef,
+    spaceHeldRef,
+    onCommitStamp,
+    onCaptionWidthDragChange,
     activeToolbarColor,
     activeToolbarSize,
     drawingStrokes,
@@ -262,6 +279,11 @@ export function renderBoardSurface({
           }}
           onContextMenuCapture={event => {
             if (viewMode !== 'canvas' || isDrawingMode || isEraserMode || activeShapeTool) return;
+            if (placement?.phase === 'stamp') {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
             const target = event.target as Element;
             if (target.closest('input, textarea, [contenteditable="true"], .toolbar-container')) return;
             const frameId = target.closest<HTMLElement>('[data-canvas-frame]')?.dataset.canvasFrame;
@@ -307,7 +329,7 @@ export function renderBoardSurface({
                 emptyCanvas,
                 isDrawingMode,
                 isBoxSelecting,
-                ghostDrag,
+                isPlacingObject: Boolean(placement && placement.phase !== 'pending'),
                 activeToolbarColor,
                 activeToolbarSize,
                 drawingStrokes,
@@ -439,6 +461,20 @@ export function renderBoardSurface({
                 sidebarTasks,
                 onUpdateGroupProps,
             })
+          )}
+
+          {viewMode === 'canvas' && placement?.phase === 'stamp' && !isTodoMatrixOpen && (
+            <PlacementOverlay
+              type={placement.type}
+              snapMode={snapMode}
+              cameraXRef={cameraXRef}
+              cameraYRef={cameraYRef}
+              canvasScaleRef={canvasScaleRef}
+              spaceHeldRef={spaceHeldRef}
+              toCanvas={screenToCanvasPoint}
+              onCommit={onCommitStamp}
+              onCaptionWidthDragChange={onCaptionWidthDragChange}
+            />
           )}
         </div>
     );

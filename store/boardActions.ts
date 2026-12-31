@@ -29,7 +29,7 @@ import {
 // ─── Action 类型定义 ───
 
 export type BoardAction =
-  | { type: 'create_card'; cardType: ItemType; title?: string; content?: string; position?: { x: number; y: number }; width?: number; height?: number }
+  | { type: 'create_card'; cardType: ItemType; title?: string; content?: string; position?: { x: number; y: number }; width?: number; height?: number; autoEdit?: boolean }
   | { type: 'create_cards'; cards: Array<{ cardType: ItemType; title?: string; content?: string; position?: { x: number; y: number } }> }
   | { type: 'create_todo'; items: string[]; title?: string; position?: { x: number; y: number } }
   | { type: 'create_mindmap'; title?: string; children?: MindmapTreeSpec[]; markdown?: string; position?: { x: number; y: number } }
@@ -188,7 +188,7 @@ export function executeAction(action: BoardAction, ctx: BoardActionContext): Act
     case 'create_card': {
       const pos = computePosition(ctx, action.position);
       const item = createCardItem(action.cardType, action.title, action.content, pos, action.width, action.height);
-      if (action.content?.trim()) {
+      if (action.content?.trim() || action.autoEdit === false) {
         item.isNew = false;
       }
       addNewCard(ctx, item, action.position !== undefined);

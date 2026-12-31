@@ -1,6 +1,5 @@
 import { AnimatePresence } from 'motion/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { TextPlacement } from './canvas/TextPlacement';
 import {
   CARD_FRAME_MARGIN_TOTAL,
   type CanvasPlacementOptions
@@ -30,7 +29,7 @@ import { useDrawingEdits } from './canvas/hooks/useDrawingEdits';
 import { useDrawingState } from './canvas/hooks/useDrawingState';
 import { useEdgeAutoPan } from './canvas/hooks/useEdgeAutoPan';
 import { useFolderSummaries } from './canvas/hooks/useFolderSummaries';
-import { useGhostDrag } from './canvas/hooks/useGhostDrag';
+import { useObjectPlacement } from './canvas/hooks/useObjectPlacement';
 import { useRasterRefresh } from './canvas/hooks/useRasterRefresh';
 import { useSelectionBounds } from './canvas/hooks/useSelectionBounds';
 import { useSelectionSync } from './canvas/hooks/useSelectionSync';
@@ -193,9 +192,6 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
   } = useDrawingState({ theme, group, groupRef, onUpdateGroupProps, onUndo, onRedo });
 
   const outerScrollRef = useRef<HTMLDivElement>(null);
-  const [placingText, setPlacingText] = useState(false);
-  useEffect(() => { setPlacingText(false); }, [group?.id, viewMode]);
-  useEffect(() => { if (isDrawingMode) setPlacingText(false); }, [isDrawingMode]);
   const canvasPointerRef = useRef<{ x: number; y: number } | null>(null);
   const latestPasteRef = useRef(0);
 
@@ -252,12 +248,6 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
 
   // 高频拖拽中的吸附线直接更新 SVG，避免每帧触发 ContentArea 重渲染
   const { updateSelectionBoxStyle, setGuidesManually } = useSnapGuides({ snapGuideLineRefs, selectionBoxElRef, guideVElRef, guideHElRef });
-
-  // Ghost drag (sidebar drag-to-create)
-  const {
-    ghostDragTypeRef, ghostDragStartRef, setGhostDrag, updateGhostDragDOM, ghostDrag, ghostPathElRef,
-    ghostCardWrapperRef,
-  } = useGhostDrag({  });
 
   // Canvas interaction refs
   const draggedOriginsRef = useRef<Record<string, { x: number, y: number }>>({});
@@ -428,10 +418,99 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     selectedShapeIdsRef, selectedStrokeIdsRef, setDrawingData,
   });
 
+  const handleSelectCreated = useCallback((createdIds: string[]) => {
+    selectFrame(null);
+    const emptyShapes = new Set<string>();
+    selectedShapeIdsRef.current = emptyShapes;
+    setSelectedShapeIds(emptyShapes);
+    const emptyStrokes = new Set<string>();
+    selectedStrokeIdsRef.current = emptyStrokes;
+    setSelectedStrokeIds(emptyStrokes);
+    const nextIds = new Set(createdIds);
+    selectedIdsRef.current = nextIds;
+    setSelectedIds(nextIds);
+  }, [selectFrame, setSelectedShapeIds, setSelectedStrokeIds]);
+
+  const handleClearSelection = useCallback(() => {
+    selectFrame(null);
+    if (selectedIdsRef.current.size > 0) {
+      const empty = new Set<string>();
+      selectedIdsRef.current = empty;
+      setSelectedIds(empty);
+    }
+    if (selectedShapeIdsRef.current.size > 0) {
+      const empty = new Set<string>();
+      selectedShapeIdsRef.current = empty;
+      setSelectedShapeIds(empty);
+    }
+    if (selectedStrokeIdsRef.current.size > 0) {
+      const empty = new Set<string>();
+      selectedStrokeIdsRef.current = empty;
+      setSelectedStrokeIds(empty);
+    }
+  }, [selectFrame, setSelectedShapeIds, setSelectedStrokeIds]);
+
+  const handleExitDrawingModes = useCallback(() => {
+    setActiveShapeTool(null);
+    setIsDrawingMode(false);
+    setIsEraserMode(false);
+    setShowBrushSettings(false);
+  }, [setActiveShapeTool, setIsDrawingMode, setIsEraserMode, setShowBrushSettings]);
+
+  const {
+    placement,
+    placementRef,
+    activePlacementType,
+    ghostCardWrapperRef,
+    ghostCardInnerRef,
+    ghostPathElRef,
+    syncGhostDOM,
+    cancelPlacement,
+    handlePlacementButtonDown,
+    handlePlacementPointerMove,
+    handlePlacementButtonRelease,
+    handleToggleStamp,
+    handleStampCommit,
+    handleCaptionWidthDragChange,
+  } = useObjectPlacement({
+    containerRef: outerScrollRef,
+    cameraX,
+    cameraY,
+    canvasScaleMV,
+    cameraXRef,
+    cameraYRef,
+    canvasScaleRef,
+    isPanningRef,
+    snapMode,
+    screenToCanvasPoint,
+    actionContext,
+    onSelectCreated: handleSelectCreated,
+    onClearSelection: handleClearSelection,
+    onExitDrawingModes: handleExitDrawingModes,
+  });
+
+  const handleToggleCaptionStamp = useCallback(
+    (pointer: { x: number; y: number } | null) => handleToggleStamp('caption', pointer),
+    [handleToggleStamp]
+  );
+
+  useEffect(() => {
+    cancelPlacement();
+  }, [group?.id, viewMode, isTodoMatrixOpen, cancelPlacement]);
+
+  useEffect(() => {
+    if (isDrawingMode) cancelPlacement();
+  }, [isDrawingMode, cancelPlacement]);
+
   // ---- 画布鼠标及指针交互（已提取至 Hook） ----
   useCanvasPointerEvents({
-    placingText,
-    setPlacingText,
+    placementRef,
+    canvasPointerRef,
+    onPlacementPointerMove: handlePlacementPointerMove,
+    onPlacementButtonRelease: handlePlacementButtonRelease,
+    onToggleCaptionStamp: handleToggleCaptionStamp,
+    onCancelPlacement: cancelPlacement,
+    onSyncGhostDOM: syncGhostDOM,
     viewMode,
     snapMode,
     containerRef: outerScrollRef,
@@ -448,10 +527,6 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
     pointerDownOnCanvasRef,
     pointerDownPosRef,
     boxSelectFrameRef,
-    ghostDragTypeRef,
-    ghostDragStartRef,
-    setGhostDrag,
-    updateGhostDragDOM,
     isPanningRef,
     panStartRef,
     setViewportPanningActive,
@@ -510,11 +585,11 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
 
   const {
     handleQuickAdd, handleClearDrawings, handleToolbarDrawingChange, handleToolbarZoomReset,
-    handleToolbarZoomToFit, handleToggleMinimap, handleGhostDragStart, handleCopy,
+    handleToolbarZoomToFit, handleToggleMinimap, handleCopy,
   } = useToolbarHandlers({
     actionContext, setDrawingData, setIsDrawingMode, selectedShapeIdsRef, setSelectedShapeIds,
     selectedStrokeIdsRef, setSelectedStrokeIds, handleZoomCenter, scrollToCenter, handleZoomToFit,
-    setShowMinimap, ghostDragTypeRef, ghostDragStartRef, setGhostDrag,
+    setShowMinimap,
   });
 
   // 汇总每个空间文件夹的卡片数量与摘要预览，用于网格视图展示
@@ -573,32 +648,12 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
           )}
         </AnimatePresence>
 
-        {/* 顶部拖拽创建工具栏 + 右下角缩放胶囊 + 画笔设置面板 */}
+        {/* 底部统一创建工具栏 + 右下角缩放胶囊 + 画笔设置面板 */}
         {viewMode === 'canvas' && (
           <>
-            {placingText && !isTodoMatrixOpen && (
-              <TextPlacement
-                context={actionContext}
-                scale={canvasScaleRef.current}
-                toCanvas={screenToCanvasPoint}
-                finish={id => {
-                  setPlacingText(false);
-                  if (!id) return;
-                  selectFrame(null);
-                  const emptyShapes = new Set<string>();
-                  selectedShapeIdsRef.current = emptyShapes;
-                  setSelectedShapeIds(emptyShapes);
-                  const emptyStrokes = new Set<string>();
-                  selectedStrokeIdsRef.current = emptyStrokes;
-                  setSelectedStrokeIds(emptyStrokes);
-                  selectedIdsRef.current = new Set([id]);
-                  setSelectedIds(selectedIdsRef.current);
-                }}
-              />
-            )}
             <CanvasToolbar
-              placingText={placingText}
-              onPlaceText={setPlacingText}
+              activePlacementType={activePlacementType}
+              onCancelPlacement={cancelPlacement}
               onQuickAdd={handleQuickAdd}
               brushColor={activeToolbarColor}
               onBrushColorChange={handleBrushColorChange}
@@ -638,11 +693,18 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
               onZoomToFit={handleToolbarZoomToFit}
               showMinimap={showMinimap}
               onToggleMinimap={handleToggleMinimap}
-              onGhostDragStart={handleGhostDragStart}
+              onPlacementButtonDown={handlePlacementButtonDown}
             />
-            {/* ghost drag: 贝塞尔连线 + 幽灵卡片预览 */}
-            {ghostDrag && (
-              renderGhostCard({ ghostPathElRef, ghostDrag, ghostCardWrapperRef, canvasScaleRef })
+            {/* 统一跟手虚影预览（拖出态附带贝塞尔箭头，点击拾取态仅显示虚影） */}
+            {placement && placement.phase !== 'pending' && (
+              renderGhostCard({
+                ghostPathElRef,
+                placement,
+                ghostCardWrapperRef,
+                ghostCardInnerRef,
+                canvasScaleRef,
+                cardVisualGap,
+              })
             )}
           </>
         )}
@@ -652,7 +714,9 @@ export const ContentArea: React.FC<ContentAreaProps> = ({
           viewMode, outerScrollRef, isViewportPanning, canvasPointerRef, isDrawingMode,
           isEraserMode, activeShapeTool, selectedIdsRef, hiddenCardIdsRef, selectFrame, setFrameMenu,
           screenToCanvasPoint, setIsAdding, cameraX, cameraY, canvasScaleMV, emptyCanvas, isBoxSelecting,
-          ghostDrag, activeToolbarColor, activeToolbarSize, drawingStrokes, setDrawingStrokes, eraserSize,
+          placement, isTodoMatrixOpen, cameraXRef, cameraYRef, spaceHeldRef,
+          onCommitStamp: handleStampCommit, onCaptionWidthDragChange: handleCaptionWidthDragChange,
+          activeToolbarColor, activeToolbarSize, drawingStrokes, setDrawingStrokes, eraserSize,
           eraserMode, drawingShapes, setDrawingShapes, setDrawingData, activeStrokeTool, screenAdaptiveBrush,
           shapeFilled, drawingLayer, selectedShapeIds, selectedStrokeIds, selectionBounds, fitItems,
           setCameraTransform, showMinimap, selectionToolbarElRef, selectionCount, selectedCards,

@@ -1,7 +1,6 @@
 import React, { useCallback } from 'react';
 import { BoardActionContext, executeAction } from '../../../store/boardActions';
 import { DrawingShape, DrawingStroke, ItemType } from '../../../types';
-import { playThock } from '../../../utils/audio';
 import { safeSetLocalStorage } from '../contentShared';
 
 export interface UseToolbarHandlersOptions {
@@ -16,15 +15,12 @@ export interface UseToolbarHandlersOptions {
     scrollToCenter: (scale?: number) => void;
     handleZoomToFit: (opening?: boolean) => void;
     setShowMinimap: React.Dispatch<React.SetStateAction<boolean>>;
-    ghostDragTypeRef: React.RefObject<ItemType>;
-    ghostDragStartRef: React.RefObject<{ x: number; y: number; }>;
-    setGhostDrag: React.Dispatch<React.SetStateAction<{ type: ItemType; x: number; y: number; startX: number; startY: number; }>>;
 }
 
 export function useToolbarHandlers({
   actionContext, setDrawingData, setIsDrawingMode, selectedShapeIdsRef, setSelectedShapeIds,
   selectedStrokeIdsRef, setSelectedStrokeIds, handleZoomCenter, scrollToCenter, handleZoomToFit,
-  setShowMinimap, ghostDragTypeRef, ghostDragStartRef, setGhostDrag,
+  setShowMinimap,
 }: UseToolbarHandlersOptions) {
     const handleCopy = useCallback((text: string) => {
       navigator.clipboard.writeText(text);
@@ -64,15 +60,8 @@ export function useToolbarHandlers({
         return next;
       });
     }, []);
-    const handleGhostDragStart = useCallback((type: ItemType, cx: number, cy: number) => {
-      ghostDragTypeRef.current = type;
-      ghostDragStartRef.current = { x: cx, y: cy };
-      setGhostDrag({ type, x: cx, y: cy, startX: cx, startY: cy });
-      playThock('down');
-    }, []);
-
     return {
       handleQuickAdd, handleClearDrawings, handleToolbarDrawingChange, handleToolbarZoomReset,
-      handleToolbarZoomToFit, handleToggleMinimap, handleGhostDragStart, handleCopy,
+      handleToolbarZoomToFit, handleToggleMinimap, handleCopy,
     };
 }

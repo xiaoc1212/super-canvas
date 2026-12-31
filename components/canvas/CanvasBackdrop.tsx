@@ -1,7 +1,7 @@
 import { Layers } from 'lucide-react';
 import { MotionValue } from 'motion/react';
 import React from 'react';
-import { SecretItem as Card, DrawingLayer, DrawingShape, DrawingStroke, ItemType, ShapeType, StrokeTool } from '../../types';
+import { SecretItem as Card, DrawingLayer, DrawingShape, DrawingStroke, ShapeType, StrokeTool } from '../../types';
 import { DrawingCanvas } from '../DrawingCanvas';
 import { CanvasMinimap, GridCanvas } from './';
 import { RecoverableCanvas } from './RecoverableCanvas';
@@ -16,7 +16,7 @@ export interface RenderCanvasBackdropOptions {
     emptyCanvas: boolean;
     isDrawingMode: boolean;
     isBoxSelecting: boolean;
-    ghostDrag: { type: ItemType; x: number; y: number; startX: number; startY: number; };
+    isPlacingObject: boolean;
     activeToolbarColor: string;
     activeToolbarSize: number;
     drawingStrokes: DrawingStroke[];
@@ -48,7 +48,7 @@ export function renderCanvasBackdrop({
     emptyCanvas,
     isDrawingMode,
     isBoxSelecting,
-    ghostDrag,
+    isPlacingObject,
     activeToolbarColor,
     activeToolbarSize,
     drawingStrokes,
@@ -84,11 +84,11 @@ export function renderCanvasBackdrop({
               containerRef={outerScrollRef}
             />
           </RecoverableCanvas>
-          {emptyCanvas && !isDrawingMode && !isBoxSelecting && !ghostDrag && (
+          {emptyCanvas && !isDrawingMode && !isBoxSelecting && !isPlacingObject && (
             <div className="blank-board pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 select-none">
               <div className="empty-sheets mb-2"><Layers size={24} /></div>
               <p className="text-sm font-medium text-foreground">从第一张卡片开始</p>
-              <p className="text-list text-muted-foreground">点击或拖出下方工具，也可以直接粘贴文字和图片</p>
+              <p className="text-list text-muted-foreground">点击下方工具在画布放置，或直接拖出卡片，也可以粘贴文字和图片</p>
             </div>
           )}
           <RecoverableCanvas>
